@@ -30,15 +30,7 @@ function ProjectPicker({ w }: { w: Workspace }) {
   const trigger = (
     <>
       <Folder size={15} />
-      <span className="ellipsis" title={w.project ?? undefined}>
-        {name}
-      </span>
-      {w.branch && (
-        <span className="branch" title={w.branch}>
-          <GitBranch size={14} aria-hidden="true" />
-          <span className="ellipsis">{w.branch}</span>
-        </span>
-      )}
+      <span className="ellipsis">{name}</span>
     </>
   )
   if (w.id)
@@ -50,7 +42,7 @@ function ProjectPicker({ w }: { w: Workspace }) {
   return (
     <Menu
       className="context"
-      label={w.branch ? `Select project, ${name} on ${w.branch}` : "Select project"}
+      label="Select project"
       placement="above"
       trigger={
         <>
@@ -422,6 +414,12 @@ export function Composer({ w }: { w: Workspace }) {
       </div>
       <div className="context-row">
         <ProjectPicker w={w} />
+        {w.branch && (
+          <span className="context branch" title={w.branch}>
+            <GitBranch size={14} />
+            <span className="ellipsis">{w.branch}</span>
+          </span>
+        )}
         <Permissions w={w} buttonRef={completions.permissionsButton} />
       </div>
     </div>
