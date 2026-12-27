@@ -1,0 +1,97 @@
+use super::{Command, Driver, Request, Session, completions, json, string};
+use uuid::Uuid;
+
+pub(super) fn configure(cmd: &mut Command, req: &Request, session: &Session) {
+    cmd.args([
+        "--print",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-prompt-tool",
+        "stdio",
+        "--permission-mode",
+        if req.plan { "plan" } else { "default" },
+    ]);
+    if let Some(id) = &session.remote_id {
+        cmd.arg(format!("--resume={id}"));
+    }
+    if !req.model.is_empty() {
+        cmd.arg(format!("--model={}", req.model));
+    }
+    if !req.effort.is_empty() {
+        cmd.arg(format!("--effort={}", req.effort));
+    }
+}
+
+impl Driver<'_> {
+    pub(super) async fn claude(&mut self, req: &Request) -> Result<(), String> {
+        let refs = completions::mentions(&req.prompt);
+        let mut text = req.text();
+        if refs.is_empty() {
+            self.send(json!({
+                "type":"control_request","request_id":"init","request":{"subtype":"initialize"}
+            }))
+            .await?;
+        } else {
+            let commands = self.list_claude_commands().await?;
+            text = completions::with_skills(text, &refs, &commands);
+        }
+        self.send(json!({
+            "type":"user","uuid":Uuid::new_v4().to_string(),"parent_tool_use_id":null,
+            "message":{"role":"user","content":text}
+        }))
+        .await?;
+        let mut streamed = false;
+        let mut text_seen = false;
+        loop {
+            let frame = self.next().await?;
+            if !frame["parent_tool_use_id"].is_null() {
+                continue;
+            }
+            if let Some(id) = frame["session_id"].as_str().filter(|id| !id.is_empty()) {
+                self.session.remote_id = Some(id.into());
+            }
+            let event = &frame["event"];
+            match string(&frame["type"]) {
+                "stream_event" if event["delta"]["type"] == "text_delta" => {
+                    streamed = true;
+                    text_seen = true;
+                    self.output.delta(string(&event["delta"]["text"]));
+                }
+                "assistant" => {
+                    for block in frame["message"]["content"].as_array().into_iter().flatten() {
+                        match string(&block["type"]) {
+                            "text" => {
+                                if !streamed {
+                                    self.output.delta(string(&block["text"]));
+                                }
+                                self.output.delta("\n\n");
+                                streamed = false;
+                                text_seen = true;
+                            }
+                            "tool_use" => self.output.tool(string(&block["name"]), &block["input"]),
+                            _ => {}
+                        }
+                    }
+                }
+                "result" => {
+                    if frame["is_error"] == true {
+                        return Err(frame["result"]
+                            .as_str()
+                            .or_else(|| frame["errors"][0].as_str())
+                            .unwrap_or("Claude could not finish this request.")
+                            .into());
+                    }
+                    if !text_seen {
+                        self.output.delta(string(&frame["result"]));
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+}

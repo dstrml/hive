@@ -1,0 +1,329 @@
+use super::*;
+use crate::store::{Badge, BadgeKind, Store, Turn};
+use uuid::Uuid;
+
+fn request(agent: Agent) -> Request {
+    Request {
+        chat: Uuid::new_v4().to_string(),
+        turn: Uuid::new_v4().to_string(),
+        agent,
+        project: None,
+        prompt: "hello".into(),
+        badges: vec![],
+        files: vec!["/tmp/a b".into()],
+        model: "".into(),
+        effort: "".into(),
+        plan: false,
+    }
+}
+
+async fn exchange(req: Request, script: &str, resume: Option<&str>, allow: bool) {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-ec").arg(script);
+    let mut session = Session {
+        cwd: env::temp_dir(),
+        remote_id: resume.map(str::to_owned),
+    };
+    let (_stop, stopped) = oneshot::channel();
+    let (replies, answers) = mpsc::channel(2);
+    let channel = Channel::new(move |body| {
+        let event = body.deserialize::<Value>().unwrap();
+        if event["kind"] == "approval" {
+            replies
+                .try_send(Answer {
+                    id: string(&event["id"]).into(),
+                    allow,
+                    text: "next".into(),
+                })
+                .unwrap();
+        }
+        Ok(())
+    });
+    let mut out = Output {
+        blocks: vec![],
+        channel,
+    };
+    let result = timeout(
+        Duration::from_secs(4),
+        run_process(cmd, &req, &mut session, &mut out, answers, stopped),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, Ok(false));
+    assert_eq!(session.remote_id.as_deref(), Some("saved"));
+    assert!(
+        matches!(&out.blocks[..],[Block::Text{text}] if text.trim()=="Hello world"),
+        "{:?}",
+        out.blocks
+    );
+}
+
+#[tokio::test]
+async fn codex_handles_early_delta_and_permission_denial() {
+    exchange(request(Agent::Codex),r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r thread
+        case "$thread" in *thread/start*) ;; *) exit 1;; esac
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r prompt
+        case "$prompt" in *'/tmp/a b'*) ;; *) exit 1;; esac
+        echo '{"method":"item/agentMessage/delta","params":{"threadId":"saved","itemId":"x","delta":"Hello "}}'
+        echo '{"id":3,"result":{"turn":{"id":"t"}}}'
+        echo '{"method":"item/commandExecution/requestApproval","id":29,"params":{"command":"pwd"}}'
+        read -r decision
+        case "$decision" in *decline*) ;; *) exit 1;; esac
+        echo '{"method":"turn/completed","params":{"threadId":"child","turn":{"status":"completed"}}}'
+        echo '{"method":"item/agentMessage/delta","params":{"threadId":"saved","itemId":"x","delta":"world"}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"x","text":"Hello world"}}}'
+        echo '{"method":"turn/completed","params":{"threadId":"saved","turn":{"status":"completed"}}}'
+    "#,None,false).await;
+}
+
+#[tokio::test]
+async fn codex_search_updates_match_the_original_rows_in_the_stream_and_history() {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-ec").arg(r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r thread
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r prompt
+        echo '{"id":3,"result":{"turn":{"id":"test"}}}'
+        echo '{"method":"item/started","params":{"item":{"id":"a","type":"webSearch","query":""}}}'
+        echo '{"method":"item/agentMessage/delta","params":{"itemId":"x","delta":"Reading"}}'
+        echo '{"method":"item/started","params":{"item":{"id":"b","type":"webSearch","query":""}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"b","type":"webSearch","action":{"type":"openPage","url":"https://example.com"}}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"a","type":"webSearch","action":{"type":"search","queries":["one","two"]}}}}'
+        echo '{"method":"item/started","params":{"item":{"id":"c","type":"webSearch","query":"keep this"}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"c","type":"webSearch","query":""}}}'
+        echo '{"method":"item/completed","params":{"item":{"id":"d","type":"webSearch","query":"completed only"}}}'
+        echo '{"method":"item/started","params":{"item":{"id":"e","type":"webSearch","query":""}}}'
+        echo '{"method":"turn/completed","params":{"turn":{"status":"completed","items":[{"id":"a","type":"webSearch","query":"one"},{"id":"e","type":"webSearch","query":"final only"}]}}}'
+    "#);
+    let mut session = Session {
+        cwd: env::temp_dir(),
+        remote_id: None,
+    };
+    let (_stop, stopped) = oneshot::channel();
+    let (_tx, answers) = mpsc::channel(1);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let channel = Channel::new(move |body| {
+        let event = body.deserialize::<Value>().unwrap();
+        if event["kind"] == "toolUpdate" {
+            events.send(event).unwrap();
+        }
+        Ok(())
+    });
+    let mut output = Output {
+        blocks: vec![],
+        channel,
+    };
+    let req = request(Agent::Codex);
+    let outcome = timeout(
+        Duration::from_secs(4),
+        run_process(cmd, &req, &mut session, &mut output, answers, stopped),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome, Ok(false));
+    assert_eq!(output.blocks.len(), 6);
+    for (index, detail) in [
+        (2, "https://example.com"),
+        (0, "one\ntwo"),
+        (5, "final only"),
+    ] {
+        assert_eq!(
+            received.try_recv().unwrap(),
+            json!({"kind":"toolUpdate", "index":index, "detail":detail})
+        );
+        assert!(
+            matches!(&output.blocks[index], Block::Tool { detail: saved, .. } if saved == detail)
+        );
+    }
+    assert!(received.try_recv().is_err());
+    assert!(matches!(&output.blocks[1], Block::Text { text } if text == "Reading"));
+    assert!(matches!(&output.blocks[3], Block::Tool { detail, .. } if detail == "keep this"));
+    assert!(matches!(&output.blocks[4], Block::Tool { detail, .. } if detail == "completed only"));
+}
+
+#[tokio::test]
+async fn claude_deduplicates_final_message_and_answers_control_request() {
+    exchange(request(Agent::Claude),r#"
+        read -r init
+        read -r message
+        echo '{"type":"system","subtype":"init","session_id":"saved"}'
+        echo '{"type":"control_request","request_id":"one","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"test"}}}'
+        read -r decision
+        case "$decision" in *updatedInput*) ;; *) exit 1;; esac
+        echo '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"Hello world"}}}'
+        echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Hello world"}]}}'
+        echo '{"type":"result","is_error":false,"result":"Hello world"}'
+    "#,None,true).await;
+}
+
+#[tokio::test]
+async fn acp_resumes_without_replaying_history_and_approves_once() {
+    exchange(request(Agent::Antigravity),r#"
+        read -r init
+        echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
+        read -r session
+        case "$session" in *session/resume*saved*) ;; *) exit 1;; esac
+        echo '{"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"old reply"}}}}'
+        echo '{"id":2,"result":{}}'
+        read -r prompt
+        echo '{"method":"session/request_permission","id":17,"params":{"options":[{"kind":"allow_always","optionId":"all"},{"kind":"allow_once","optionId":"single"}],"toolCall":{"title":"read"}}}'
+        read -r decision
+        case "$decision" in *single*) ;; *) exit 1;; esac
+        echo '{"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Hello world"}}}}'
+        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    "#,Some("saved"),true).await;
+}
+
+#[tokio::test]
+async fn stop_cancels_a_waiting_turn() {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-ec").arg(r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r session
+        echo '{"id":2,"result":{"sessionId":"saved"}}'
+        read -r prompt
+        echo '{"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"partial"}}}}'
+        read -r cancel
+    "#);
+    let mut session = Session {
+        cwd: env::temp_dir(),
+        remote_id: None,
+    };
+    let (stop, stopped) = oneshot::channel();
+    let stop = std::sync::Mutex::new(Some(stop));
+    let channel = Channel::new(move |_| {
+        stop.lock().unwrap().take().unwrap().send(()).unwrap();
+        Ok(())
+    });
+    let mut out = Output {
+        blocks: vec![],
+        channel,
+    };
+    let (_tx, answers) = mpsc::channel(1);
+    let req = request(Agent::Opencode);
+    let result = timeout(
+        Duration::from_secs(3),
+        run_process(cmd, &req, &mut session, &mut out, answers, stopped),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, Ok(true));
+    assert_eq!(session.remote_id.as_deref(), Some("saved"));
+}
+
+#[test]
+fn store_reopens_history_and_keeps_sessions_separate() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
+    let mut req = request(Agent::Codex);
+    req.prompt = "$docs hello".into();
+    req.badges = vec![Badge {
+        from: 0,
+        to: 5,
+        kind: BadgeKind::Skill,
+    }];
+    let store = Store::open(root.clone()).unwrap();
+    let mut session = store.begin(&req).unwrap();
+    assert!(store.history(&req.chat).unwrap()[0].stopped);
+    session.remote_id = Some("saved".into());
+    store
+        .finish(
+            &req.chat,
+            &session,
+            &Turn {
+                id: req.turn.clone(),
+                prompt: req.prompt.clone(),
+                badges: req.badges.clone(),
+                files: req.files.clone(),
+                blocks: vec![Block::Text {
+                    text: "answer".into(),
+                }],
+                error: None,
+                stopped: false,
+            },
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(root).unwrap();
+    let reopened = store.history(&req.chat).unwrap();
+    assert!(!reopened[0].stopped);
+    assert_eq!(reopened[0].files, req.files);
+    assert_eq!(reopened[0].badges, req.badges);
+    assert_eq!(reopened[0].prompt, "$docs hello");
+    assert_eq!(store.library("ANSWER").unwrap().chats.len(), 1);
+    req.turn = Uuid::new_v4().to_string();
+    req.agent = Agent::Claude;
+    assert!(store.begin(&req).is_err());
+    req.agent = Agent::Codex;
+    let resumed = store.begin(&req).unwrap();
+    assert_eq!(resumed.cwd, session.cwd);
+    assert_eq!(resumed.remote_id, session.remote_id);
+    store.edit(&req.chat, "delete", "").unwrap();
+    assert!(store.history(&req.chat).unwrap().is_empty());
+    assert!(resumed.cwd.exists());
+}
+
+#[tokio::test]
+async fn codex_sends_a_structured_skill_with_its_discovered_path() {
+    let mut req = request(Agent::Codex);
+    req.prompt = "Use $test-skill in this project".into();
+    exchange(req,r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r lookup
+        case "$lookup" in *skills/list*) ;; *) exit 1;; esac
+        echo '{"id":5,"result":{"data":[{"skills":[{"name":"test-skill","path":"/demo/SKILL.md"}]}]}}'
+        read -r thread
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r turn
+        case "$turn" in *'"/demo/SKILL.md"'*) ;; *) exit 1;; esac
+        case "$turn" in *'"type":"skill"'*) ;; *) exit 1;; esac
+        echo '{"id":3,"result":{"turn":{"id":"test"}}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Hello world"}}}'
+        echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+    "#,None,false).await;
+}
+
+#[tokio::test]
+async fn codex_review_returns_the_report_as_the_reply() {
+    let mut req = request(Agent::Codex);
+    req.prompt = "/review inspect tests".into();
+    req.files.clear();
+    exchange(req,r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r thread
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r review
+        case "$review" in *review/start*'inspect tests'*) ;; *) exit 1;; esac
+        echo '{"id":3,"result":{"turn":{"id":"test"}}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"exitedReviewMode","review":"Hello world"}}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Hello world"}}}'
+        echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+    "#,None,false).await;
+}
+
+#[tokio::test]
+async fn claude_invokes_a_leading_skill_as_a_slash_command() {
+    let mut req = request(Agent::Claude);
+    req.prompt = "$project-skill x.rs".into();
+    req.files.clear();
+    exchange(req,r#"
+        read -r init
+        echo '{"type":"control_response","response":{"request_id":"init","subtype":"success","response":{"commands":[{"name":"project-skill","source":"project"}]}}}'
+        read -r message
+        case "$message" in *'"/project-skill x.rs"'*) ;; *) exit 1;; esac
+        echo '{"type":"result","session_id":"saved","is_error":false,"result":"Hello world"}'
+    "#,None,false).await;
+}

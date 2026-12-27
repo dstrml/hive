@@ -1,0 +1,416 @@
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core"
+import { getCurrentWebview } from "@tauri-apps/api/webview"
+import type { EditorView } from "@codemirror/view"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { trimPrompt, type Badge } from "./badges"
+import { applyBlockEvent, type Block, type BlockEvent } from "./blocks"
+import codex from "@lobehub/icons-static-svg/icons/codex-color.svg"
+import claude from "@lobehub/icons-static-svg/icons/claude-color.svg"
+import antigravity from "@lobehub/icons-static-svg/icons/antigravity-color.svg"
+import opencode from "@lobehub/icons-static-svg/icons/opencode.svg"
+
+export const agents = {
+  codex: { name: "Codex", icon: codex, binary: "codex" },
+  claude: { name: "Claude", icon: claude, binary: "claude" },
+  antigravity: { name: "Antigravity", icon: antigravity, binary: "agy" },
+  opencode: { name: "OpenCode", icon: opencode, binary: "opencode" },
+}
+export type Agent = keyof typeof agents
+export const agentIds = Object.keys(agents) as Agent[]
+export const desktop = isTauri()
+export const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) || path
+export type Chat = {
+  id: string
+  agent: Agent
+  title: string
+  project: string | null
+  pinned: boolean
+  updated: number
+}
+export type Library = { chats: Chat[]; projects: string[] }
+export type Turn = {
+  id: string
+  prompt: string
+  badges: Badge[]
+  files: string[]
+  blocks: Block[]
+  stopped: boolean
+  error: string | null
+}
+export type Approval = {
+  kind: "approval"
+  id: string
+  title: string
+  detail: string
+  options: string[]
+  question: boolean
+}
+type AgentEvent = BlockEvent | Approval | { kind: "ready" }
+export type Running = { id: string; startedAt: number; starting: boolean; approval?: Approval; stopping?: boolean }
+type Draft = { text: string; files: string[]; badges: Badge[] }
+type Page = { id: string | null; project: string | null; agent: Agent }
+export type Panel =
+  | { type: "settings" | "search" }
+  | { type: "rename" | "delete"; chat: Chat }
+  | { type: "remove"; path: string }
+type AgentOptions = { model: string; modelName?: string; effort: string; plan: boolean }
+export type Theme = "system" | "light" | "dark"
+const emptyDraft: Draft = { text: "", files: [], badges: [] }
+const emptyOptions: AgentOptions = { model: "", effort: "", plan: false }
+const initialAgent = (localStorage.getItem("agent") || "codex") as Agent
+
+function useStored<T>(key: string, initial: T) {
+  const [value, set] = useState<T>(() => JSON.parse(localStorage.getItem(key) || "null") ?? initial)
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify(value))
+  }, [key, value])
+  return [value, set] as const
+}
+
+export function useWorkspace() {
+  const [library, setLibrary] = useState<Library>({ projects: [], chats: [] })
+  const [paths, setPaths] = useState<Partial<Record<Agent, string | null>>>({})
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [toast, setToast] = useState("")
+  const [timeline, setTimeline] = useState<{ pages: Page[]; index: number }>({
+    pages: [{ id: null, project: null, agent: initialAgent }],
+    index: 0,
+  })
+  const [theme, setTheme] = useStored<Theme>("theme", "system")
+  const [sidebar, setSidebar] = useStored("sidebar", true)
+  const [options, setOptions] = useStored<Partial<Record<Agent, AgentOptions>>>("options", {})
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [threads, setThreads] = useState<Record<string, Turn[]>>({})
+  const [runs, setRuns] = useState<Record<string, Running>>({})
+  const [git, setGit] = useState<{ project: string; branch: string } | null>(null)
+  const [unread, setUnread] = useState<Set<string>>(new Set())
+  const page = timeline.pages[timeline.index]
+  const { id, agent, project } = page
+  const branch = git?.project === project ? git.branch : null
+  const chat = library.chats.find((c) => c.id === id)
+  const draftKey = id ?? "new"
+  const draft = drafts[draftKey] ?? emptyDraft
+  const running = id ? runs[id] : undefined
+  const turns = id ? threads[id] : []
+  const loaded = !!turns
+  const config = options[agent] ?? emptyOptions
+  const input = useRef<EditorView | null>(null)
+  const active = useRef(new Set<string>())
+  const current = useRef(id)
+  const libraryTicket = useRef(0)
+  const error = useCallback((reason: unknown) => setToast(String(reason)), [])
+  const focus = useCallback(() => requestAnimationFrame(() => input.current?.focus()), [])
+
+  const refresh = useCallback(async () => {
+    const ticket = ++libraryTicket.current
+    const data = await invoke<Library>("library", { query: "" })
+    if (ticket === libraryTicket.current) setLibrary(data)
+  }, [])
+  const detect = useCallback(async () => {
+    if (!desktop) return
+    const found = await invoke<typeof paths>("installed")
+    setPaths(found)
+    return found
+  }, [])
+  useEffect(() => {
+    if (!desktop) return
+    refresh().catch(error)
+    detect()
+      .then((found) => {
+        const available = agentIds.find((a) => found?.[a])
+        if (available && !found?.[initialAgent]) {
+          setTimeline((t) =>
+            t.pages.length === 1 ? { pages: [{ ...t.pages[0], agent: available }], index: 0 } : t,
+          )
+        }
+      })
+      .catch(error)
+  }, [refresh, detect, error])
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)")
+    const apply = () => {
+      document.documentElement.dataset.theme = theme === "system" ? (media.matches ? "dark" : "light") : theme
+    }
+    apply()
+    media.addEventListener("change", apply)
+    return () => media.removeEventListener("change", apply)
+  }, [theme])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(""), 4600)
+    return () => clearTimeout(timer)
+  }, [toast])
+  useEffect(() => {
+    current.current = id
+    if (id) {
+      setUnread((old) => {
+        const next = new Set(old)
+        next.delete(id)
+        return next
+      })
+    }
+    focus()
+  }, [id, focus])
+  useEffect(() => {
+    if (!id || loaded) return
+    let live = true
+    invoke<Turn[]>("history", { chat: id })
+      .then((data) => {
+        if (live) setThreads((old) => ({ ...old, [id]: data }))
+      })
+      .catch(error)
+    return () => {
+      live = false
+    }
+  }, [id, loaded, error])
+  useEffect(() => {
+    if (!desktop || !project) return
+    let live = true
+    let pending = false
+    let timer: number | undefined
+    const refreshBranch = async () => {
+      if (pending) return
+      window.clearTimeout(timer)
+      pending = true
+      const name = await invoke<string | null>("branch", { project }).catch(() => null)
+      pending = false
+      if (!live) return
+      setGit((current) => {
+        if (!name) return null
+        if (current?.project === project && current.branch === name) return current
+        return { project, branch: name }
+      })
+      if (name && document.hasFocus()) timer = window.setTimeout(refreshBranch, 5000)
+    }
+    refreshBranch()
+    window.addEventListener("focus", refreshBranch)
+    return () => {
+      live = false
+      window.removeEventListener("focus", refreshBranch)
+      window.clearTimeout(timer)
+    }
+  }, [project, running?.id])
+
+  function setDraft(patch: Partial<Draft>) {
+    setDrafts((prev) => ({ ...prev, [draftKey]: { ...emptyDraft, ...prev[draftKey], ...patch } }))
+  }
+  const addFiles = useCallback(
+    (files: string[]) => {
+      setDrafts((prev) => {
+        const before = prev[draftKey] || emptyDraft
+        return { ...prev, [draftKey]: { ...before, files: [...new Set([...before.files, ...files])] } }
+      })
+      focus()
+    },
+    [draftKey, focus],
+  )
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    if (!desktop) return
+    const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      setDragging(payload.type === "enter" || payload.type === "over")
+      if (payload.type === "drop") addFiles(payload.paths)
+    })
+    return () => {
+      off.then((unlisten) => unlisten())
+    }
+  }, [addFiles])
+  function configure(patch: Partial<AgentOptions>) {
+    setOptions((prev) => ({ ...prev, [agent]: { ...config, ...patch } }))
+  }
+  function visit(next: Page, replace = false) {
+    setPanel(null)
+    setTimeline((old) => {
+      const pages = old.pages.slice(0, old.index + (replace ? 0 : 1))
+      return { pages: [...pages, next], index: pages.length }
+    })
+    focus()
+  }
+  function newChat(folder = project, selected = agent) {
+    localStorage.setItem("agent", selected)
+    visit({ id: null, project: folder, agent: selected }, !id)
+  }
+  function selectChat(c: Chat) {
+    visit({ id: c.id, project: c.project, agent: c.agent }, id === c.id)
+  }
+  function move(offset: number) {
+    setTimeline((old) => ({ ...old, index: Math.max(0, Math.min(old.index + offset, old.pages.length - 1)) }))
+  }
+  function requireDesktop() {
+    if (!desktop) setToast("Open the desktop app with bun run dev to use local agents and files.")
+    return desktop
+  }
+  async function addProject() {
+    if (!requireDesktop()) return
+    try {
+      const folder = await invoke<string | null>("pick_project")
+      if (folder) {
+        await refresh()
+        newChat(folder)
+      }
+    } catch (e) {
+      error(e)
+    }
+  }
+  async function pickFiles() {
+    if (requireDesktop()) invoke<string[]>("pick_files").then(addFiles).catch(error)
+  }
+  function forget(test: (p: Page) => boolean) {
+    setTimeline((old) => {
+      const pages = old.pages.filter((p) => !test(p))
+      const index = pages.indexOf(old.pages[old.index])
+      if (index >= 0) return { pages, index }
+      return { pages: [...pages, { id: null, project: null, agent }], index: pages.length }
+    })
+  }
+  async function remove(path: string) {
+    try {
+      await invoke("remove_project", { path })
+      forget((p) => p.project === path)
+      await refresh()
+      setPanel(null)
+    } catch (e) {
+      error(e)
+    }
+  }
+  async function edit(c: Chat, action: string, title = "") {
+    try {
+      await invoke("edit_chat", { chat: c.id, action, title })
+      if (action === "delete") {
+        forget((p) => p.id === c.id)
+        setThreads((old) => {
+          const next = { ...old }
+          delete next[c.id]
+          return next
+        })
+      }
+      await refresh()
+      setPanel(null)
+    } catch (e) {
+      error(e)
+    }
+  }
+  async function send(message = draft.text, files = draft.files, selection = draft.badges) {
+    const { prompt, badges } = trimPrompt(message, selection)
+    if (!prompt || !requireDesktop() || !turns || (id && active.current.has(id))) return
+    if (!paths[agent]) {
+      setPanel({ type: "settings" })
+      return
+    }
+    const chatId = id ?? crypto.randomUUID()
+    const turnId = crypto.randomUUID()
+    const startedAt = performance.now()
+    const turn: Turn = { id: turnId, prompt, badges, files, blocks: [], error: null, stopped: false }
+    active.current.add(chatId)
+    setDraft(emptyDraft)
+    setRuns((old) => ({ ...old, [chatId]: { id: turnId, startedAt, starting: true } }))
+    setThreads((old) => ({ ...old, [chatId]: [...turns, turn] }))
+    if (!id) {
+      const preview: Chat = {
+        id: chatId,
+        project,
+        agent,
+        title: prompt.slice(0, 72),
+        pinned: false,
+        updated: Date.now() / 1000,
+      }
+      setLibrary((old) => ({ ...old, chats: [preview, ...old.chats] }))
+      visit(preview, true)
+    }
+    function updateTurn(change: (t: Turn) => Turn) {
+      setThreads((old) => {
+        const thread = old[chatId]
+        if (thread?.at(-1)?.id !== turnId) return old
+        return { ...old, [chatId]: [...thread.slice(0, -1), change(thread[thread.length - 1])] }
+      })
+    }
+    const events = new Channel<AgentEvent>()
+    let finished = false
+    events.onmessage = (evt) => {
+      if (finished) return
+      if (evt.kind === "ready" || evt.kind === "approval") {
+        setRuns((old) => ({
+          ...old,
+          [chatId]: { ...old[chatId], starting: false, approval: evt.kind === "approval" ? evt : undefined },
+        }))
+      } else {
+        updateTurn((t) => ({ ...t, blocks: applyBlockEvent(t.blocks, evt) }))
+      }
+    }
+    try {
+      const { model, effort, plan } = config
+      const final = await invoke<Turn>("send", {
+        request: { chat: chatId, turn: turnId, project, agent, prompt, badges, files, model, effort, plan },
+        events,
+      })
+      updateTurn(() => final)
+    } catch (e) {
+      updateTurn((t) => ({ ...t, error: String(e) }))
+    } finally {
+      finished = true
+      active.current.delete(chatId)
+      setRuns((old) => {
+        const copy = { ...old }
+        delete copy[chatId]
+        return copy
+      })
+      if (current.current !== chatId) setUnread((old) => new Set([...old, chatId]))
+      refresh().catch(error)
+    }
+  }
+  function stop() {
+    if (!id || !running) return
+    setRuns((old) => ({ ...old, [id]: { ...running, stopping: true } }))
+    invoke("stop", { chat: id }).catch((e) => {
+      setRuns((old) => (old[id]?.id === running.id ? { ...old, [id]: { ...old[id], stopping: false } } : old))
+      error(e)
+    })
+  }
+  function answer(allow: boolean, text = "") {
+    invoke("answer", { chat: id, answer: { id: running?.approval?.id, allow, text } }).catch(error)
+  }
+  return {
+    ...library,
+    paths,
+    detect,
+    panel,
+    setPanel,
+    toast,
+    setToast,
+    error,
+    theme,
+    setTheme,
+    sidebar,
+    setSidebar,
+    back: timeline.index > 0,
+    forward: timeline.index < timeline.pages.length - 1,
+    move,
+    newChat,
+    selectChat,
+    addProject,
+    remove,
+    edit,
+    chat,
+    agent,
+    project,
+    branch,
+    id,
+    draft,
+    setDraft,
+    input,
+    focus,
+    pickFiles,
+    dragging,
+    config,
+    configure,
+    turns,
+    runs,
+    running,
+    unread,
+    send,
+    stop,
+    answer,
+  }
+}
+
+export type Workspace = ReturnType<typeof useWorkspace>
