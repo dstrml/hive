@@ -2,6 +2,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { releaseVersions, validVersion } from "../.github/release/versions"
 
 process.chdir(resolve(import.meta.dir, ".."))
 
@@ -24,13 +25,6 @@ function run(...cmd) {
   return result.stdout.toString().trim()
 }
 
-function validVersion(value) {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?$/.exec(value)
-  if (!match) return false
-  const [, major, minor, patch, pre = ""] = match
-  return [major, minor, patch, ...pre.split(".")].every((id) => !/^0\d+$/.test(id))
-}
-
 if (version === "--help") {
   console.log(usage)
   process.exit(0)
@@ -46,20 +40,6 @@ if (JSON.parse(read(config)).version !== current || Bun.TOML.parse(read(cargo)).
 }
 if (Bun.semver.order(version, current) < 0) fail(`Version ${version} is older than ${current}.`)
 
-const sections = read(changelog).split(/(?=^## )/m)
-const pending = sections.findIndex((s) => s.startsWith("## Unreleased\n"))
-if (pending < 0) fail(`Missing ## Unreleased in ${changelog}.`)
-const existing = sections.findIndex((s) => s.startsWith("## ") && s.split(/\s+/, 2)[1] === version)
-const notes = (i) => sections[i].split("\n").slice(1).join("\n").trim()
-const entries = [notes(pending)]
-if (existing >= 0) {
-  if (version !== current || existing !== pending + 1) fail(`${changelog} already contains ${version}.`)
-  entries.push(notes(existing))
-  sections.splice(existing, 1)
-}
-const changes = entries.filter(Boolean).join("\n\n")
-if (!changes) fail(`Add release notes under ## Unreleased in ${changelog}.`)
-
 const tags = new Set(run("git", "tag", "--list", "v*").split("\n").filter(Boolean))
 if (flag !== "--dry-run") {
   if (run("git", "branch", "--show-current") !== "main") fail("Run the release from main.")
@@ -74,17 +54,29 @@ if (flag !== "--dry-run") {
   }
 }
 if (tags.has(tag)) fail(`Tag ${tag} already exists.`)
-const releases = [...tags].map((t) => t.slice(1)).filter(validVersion).sort(Bun.semver.order)
-const latest = releases.at(-1)
+const latest = releaseVersions(tags).at(-1)
 if (latest && Bun.semver.order(version, latest) <= 0) fail(`Choose a version newer than ${latest}.`)
-if (version === current && (latest || existing < 0)) fail(`Choose a version newer than ${current}.`)
+if (latest && version === current) fail(`Choose a version newer than ${current}.`)
 
-const date = new Date().toLocaleDateString("en-CA")
-sections[pending] = `## Unreleased\n\n## ${version} - ${date}\n\n${changes}\n\n`
-console.log(`Hive ${version} - ${date}\n\n${changes}\n`)
+let updatedNotes
+if (latest) {
+  const sections = read(changelog).split(/(?=^## )/m)
+  const pending = sections.findIndex((s) => s.startsWith("## Unreleased\n"))
+  if (pending < 0) fail(`Missing ## Unreleased in ${changelog}.`)
+  if (sections.some((s) => s.startsWith("## ") && s.split(/\s+/, 2)[1] === version)) {
+    fail(`${changelog} already contains ${version}.`)
+  }
+  const changes = sections[pending].split("\n").slice(1).join("\n").trim()
+  if (!changes) fail(`Add release notes under ## Unreleased in ${changelog}.`)
+  const date = new Date().toLocaleDateString("en-CA")
+  sections[pending] = `## Unreleased\n\n## ${version} - ${date}\n\n${changes}\n\n`
+  updatedNotes = sections.join("").trimEnd() + "\n"
+  console.log(`Hive ${version} - ${date}\n\n${changes}\n`)
+} else {
+  console.log(`Hive ${version} (first release)`)
+}
 if (flag === "--dry-run") process.exit(0)
 
-const files = ["package.json", config, cargo, lock, changelog]
 if (version !== current) {
   const manifest = read(cargo)
   const lockfile = read(lock)
@@ -100,11 +92,15 @@ if (version !== current) {
   for (const path of ["package.json", config]) {
     writeFileSync(path, read(path).replace(/"version":\s*"[^"]*"/, `"version": "${version}"`))
   }
+  const files = ["package.json", config, cargo, lock]
+  if (updatedNotes) {
+    writeFileSync(changelog, updatedNotes)
+    files.push(changelog)
+  }
+  run("git", "commit", "--quiet", "-m", `Release ${tag}`, "--", ...files)
 }
-writeFileSync(changelog, sections.join("").trimEnd() + "\n")
-run("git", "commit", "--quiet", "-m", `Release ${tag}`, "--", ...files)
 run("git", "tag", tag)
-console.log(`Committed ${run("git", "rev-parse", "--short", "HEAD")} and tagged ${tag}.`)
+console.log(`Tagged ${run("git", "rev-parse", "--short", "HEAD")} as ${tag}.`)
 const push = ["git", "push", "--atomic", "origin", "main", `refs/tags/${tag}`]
 if (flag === "--no-push") {
   console.log(`To publish, run ${push.join(" ")}`)

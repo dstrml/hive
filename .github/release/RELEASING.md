@@ -2,16 +2,18 @@
 
 ## Publish a release
 
-Add notes under `## Unreleased` in the [changelog](CHANGELOG.md). Commit and push your changes to `main`, then run the release script from a clean checkout.
+The first release uses only the installation instructions in [body.md](body.md). With no existing release tags, `script/release 0.1.0` tags the current commit directly if the project version is already `0.1.0`. It leaves the changelog untouched.
+
+For later releases, add notes under `## Unreleased` in the [changelog](CHANGELOG.md). Commit and push your changes to `main`, then run the release script from a clean checkout.
 
 ```sh
 script/release 0.1.1
 ```
 
-`bun run release 0.1.1` does the same thing. The script updates the Bun, Tauri and Cargo versions and Cargo lockfile, dates the notes, commits, and tags the release. It pushes the commit and tag together to start GitHub Actions. The initial `0.1.0` release can use the existing version and changelog section if there are no previous release tags.
+`bun run release 0.1.1` does the same thing. The script updates the Bun, Tauri and Cargo versions and Cargo lockfile, dates the notes, commits, and tags the release. It pushes the commit and tag together to start GitHub Actions.
 
 - Use `--dry-run` to preview the release notes without changing files or Git.
-- Use `--no-push` to create the commit and tag locally and print the command to publish later.
+- Use `--no-push` to prepare the release locally and print the command to publish later.
 - Use a version like `0.1.1-beta.1` for a prerelease outside the stable update feed.
 
 Each tag builds a Windows x64 installer, Linux x64 and ARM64 packages (AppImage and Debian), and macOS Apple Silicon and Intel DMGs. GitHub Actions verifies the signatures of all seven update packages before publishing the downloads, `latest.json`, and `SHA256SUMS`.
