@@ -1,7 +1,7 @@
 use super::{Block, Driver, Output, Request, Value, completions, info, json, result, string};
 use std::collections::{HashMap, HashSet};
 
-fn search_detail(item: &Value) -> String {
+pub(super) fn search_detail(item: &Value) -> String {
     fn add<'a>(lines: &mut Vec<&'a str>, field: &'a Value) {
         let value = string(field).trim();
         if !value.is_empty() && !lines.contains(&value) {
@@ -137,6 +137,14 @@ impl Driver<'_> {
         let id = thread["thread"]["id"]
             .as_str()
             .ok_or("Codex did not return a thread ID.")?;
+        if self
+            .session
+            .remote_id
+            .as_deref()
+            .is_some_and(|original| original != id)
+        {
+            return Err("Codex returned a different thread. The message was not sent.".into());
+        }
         self.session.remote_id = Some(id.into());
         let (method, mut turn) = native.unwrap_or_else(|| {
             (

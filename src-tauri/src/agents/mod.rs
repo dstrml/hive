@@ -2,6 +2,7 @@ mod acp;
 mod claude;
 mod codex;
 pub mod completions;
+pub mod history;
 pub mod models;
 mod permissions;
 mod probe;

@@ -51,7 +51,9 @@ impl Driver<'_> {
             if !frame["parent_tool_use_id"].is_null() {
                 continue;
             }
-            if let Some(id) = frame["session_id"].as_str().filter(|id| !id.is_empty()) {
+            if self.session.remote_id.is_none()
+                && let Some(id) = frame["session_id"].as_str().filter(|id| !id.is_empty())
+            {
                 self.session.remote_id = Some(id.into());
             }
             let event = &frame["event"];

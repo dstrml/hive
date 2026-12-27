@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod dictation;
 mod images;
 mod store;
 
@@ -14,6 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot};
 
 struct Control {
+    agent: agents::Agent,
+    project: Option<String>,
     stop: Option<oneshot::Sender<()>>,
     answers: mpsc::Sender<Answer>,
 }
@@ -68,8 +72,40 @@ async fn library(store: State<'_, Store>, query: String) -> Result<Library, Stri
 }
 
 #[tauri::command]
+async fn discover_sessions(
+    store: State<'_, Store>,
+    runs: State<'_, Runs>,
+    project: String,
+    agent: agents::Agent,
+) -> Result<(), String> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _slot = SLOTS.acquire().await.map_err(err)?;
+    let cwd = store.directory(Some(&project), "")?;
+    let sessions = agents::history::list(agent, cwd).await?;
+    if runs
+        .0
+        .lock()
+        .map_err(err)?
+        .values()
+        .any(|r| r.agent == agent && r.project.as_ref() == Some(&project))
+    {
+        return Ok(());
+    }
+    store.index_sessions(&project, agent, sessions)
+}
+
+#[tauri::command]
 async fn history(store: State<'_, Store>, chat: String) -> Result<Vec<Turn>, String> {
-    store.history(&chat)
+    if let Some(saved) = store.pending(&chat)? {
+        let cwd = store.directory(Some(&saved.project), &chat)?;
+        let turns = agents::history::load(saved.agent, cwd, saved.remote_id).await?;
+        store.import(&chat, &turns)?;
+    }
+    let turns = store.history(&chat)?;
+    if turns.is_empty() {
+        return Err("This chat is no longer available.".into());
+    }
+    Ok(turns)
 }
 
 #[tauri::command]
@@ -187,6 +223,8 @@ async fn send(
         active.insert(
             request.chat.clone(),
             Control {
+                project: request.project.clone(),
+                agent: request.agent,
                 stop: Some(stop),
                 answers,
             },
@@ -259,18 +297,29 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed)
-                && let Ok(mut runs) = window.state::<Runs>().0.lock()
-            {
-                runs.clear();
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                dictation::cancel();
+                if let Ok(mut runs) = window.state::<Runs>().0.lock() {
+                    runs.clear();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            dictation::audio::microphones,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            dictation::dictation_ready,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            dictation::dictate,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            dictation::dictation_stop,
             installed,
             models,
             completions,
             copy_text,
             library,
+            discover_sessions,
             history,
             pick_project,
             remove_project,

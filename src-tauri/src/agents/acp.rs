@@ -28,6 +28,14 @@ impl Driver<'_> {
             .or(self.session.remote_id.as_deref())
             .ok_or("The agent did not return a session ID.")?
             .to_owned();
+        if self
+            .session
+            .remote_id
+            .as_ref()
+            .is_some_and(|original| original != &id)
+        {
+            return Err("The agent returned a different session. The message was not sent.".into());
+        }
         self.session.remote_id = Some(id.clone());
         if !req.model.is_empty() {
             let config = session["configOptions"]
