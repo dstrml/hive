@@ -24,6 +24,7 @@ type MenuProps = {
   className?: string
   align?: "start" | "end"
   disabled?: boolean
+  onPress?: () => void
   buttonRef?: RefObject<HTMLButtonElement | null>
   placement?: "above" | "below"
 }
@@ -34,6 +35,7 @@ export function Menu({
   children,
   className,
   disabled,
+  onPress,
   buttonRef,
   align = "start",
   placement = "below",
@@ -95,7 +97,18 @@ export function Menu({
         aria-expanded={open}
         disabled={disabled}
         className={className}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (onPress && !open) onPress()
+          else setOpen((v) => !v)
+        }}
+        onContextMenu={
+          onPress
+            ? (event) => {
+                event.preventDefault()
+                setOpen(true)
+              }
+            : undefined
+        }
       >
         {trigger}
       </button>

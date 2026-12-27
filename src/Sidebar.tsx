@@ -9,12 +9,15 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  EyeOff,
+  History,
   LoaderCircle,
   PanelLeft,
   Pencil,
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
   Settings,
@@ -53,6 +56,15 @@ export function Navigation({ w }: { w: Workspace }) {
 }
 
 export function ChatMenu({ w, chat }: { w: Workspace; chat: Chat }) {
+  if (chat.external)
+    return (
+      <Menu className="icon more" label="Chat options" align="end" trigger={<Ellipsis />}>
+        <button onClick={() => w.edit(chat, "hide")}>
+          <EyeOff />
+          Hide from Roost
+        </button>
+      </Menu>
+    )
   return (
     <Menu className="icon more" label="Chat options" align="end" trigger={<Ellipsis />}>
       <button onClick={() => w.edit(chat, "pin")}>
@@ -79,9 +91,14 @@ function ChatRow({ w, chat }: { w: Workspace; chat: Chat }) {
   const run = w.runs[chat.id]
   return (
     <div className={"side-row thread-row" + (chat.id === w.id ? " selected" : "")}>
-      <button className="row-body" title={chat.title} onClick={() => w.selectChat(chat)}>
+      <button
+        className="row-body"
+        title={chat.external ? `Continue in ${agents[chat.agent].name} · ${chat.title}` : chat.title}
+        onClick={() => w.selectChat(chat)}
+      >
         <Logo agent={chat.agent} size={15} />
         <span className="ellipsis">{chat.title}</span>
+        {chat.external && <History className="external-chat" size={13} aria-label="From agent history" />}
         {run?.approval ? (
           <CircleAlert className="attention" size={14} />
         ) : run ? (
@@ -114,58 +131,81 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 }
 
 function Project({ w, path }: { w: Workspace; path: string }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const scan = w.scans[path]
   const all = w.chats.filter((c) => c.project === path)
   const chats = all.filter((c) => !c.pinned)
+  const hasSavedChats = all.some((c) => !c.external)
+  const recent = chats.filter((c, i) => i < 6 || !c.external || c.id === w.id)
+  const visible = expanded ? chats : recent
   return (
     <div className="project">
       <div className={"side-row project-row" + (!w.id && w.project === path ? " selected" : "")}>
         <button
           className="row-body"
           title={path}
+          aria-expanded={open}
           onClick={() => {
-            if (chats.length) setOpen(!open)
-            else w.newChat(path)
+            setOpen(!open)
+            if (!open && !scan) void w.scan(path)
           }}
         >
           <Folder size={16} className="project-icon" />
-          {!!chats.length && (
-            <ChevronDown size={14} className={"project-chevron" + (!open ? " collapsed" : "")} />
-          )}
+          <ChevronDown size={14} className={"project-chevron" + (!open ? " collapsed" : "")} />
           <span className="ellipsis">{fileName(path)}</span>
         </button>
         <div className="project-actions">
+          {scan?.pending && <LoaderCircle className="spin" size={13} aria-label="Finding chats" />}
           <Menu className="icon" label="Project options" trigger={<Ellipsis />}>
+            <button
+              disabled={!!scan}
+              onClick={() => {
+                setOpen(true)
+                void w.scan(path, true)
+              }}
+            >
+              <RefreshCw />
+              {scan?.pending ? "Finding chats…" : scan ? "Checked this session" : "Refresh chats"}
+            </button>
+            {scan?.failures.map((failure) => (
+              <p key={failure} className="menu-note">
+                {failure}
+              </p>
+            ))}
             <button onClick={() => invoke("open_folder", { project: path, chat: "" }).catch(w.error)}>
               <FolderOpen />
               Open in Finder
             </button>
             <button
-              disabled={all.length > 0}
-              title={all.length ? "Remove chats first" : ""}
+              disabled={hasSavedChats}
+              title={hasSavedChats ? "Remove saved chats first" : ""}
               onClick={() => w.setPanel({ type: "remove", path })}
             >
               <X />
               Remove project
             </button>
           </Menu>
-          <button
-            className="icon"
-            title="New chat in project"
-            onClick={() => {
-              setOpen(true)
-              w.newChat(path)
-            }}
-          >
+          <button className="icon" title="New chat in project" onClick={() => w.newChat(path)}>
             <SquarePen />
           </button>
         </div>
       </div>
       {open && (
         <div className="project-chats">
-          {chats.map((c) => (
+          {!chats.length && !scan?.pending && (
+            <p className="empty-note">
+              {scan?.failures.length ? "Couldn’t check all agents" : "No chats yet"}
+            </p>
+          )}
+          {visible.map((c) => (
             <ChatRow key={c.id} w={w} chat={c} />
           ))}
+          {recent.length < chats.length && (
+            <button className="side-row more-chats" onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Show less" : `Show ${chats.length - visible.length} more`}
+            </button>
+          )}
         </div>
       )}
     </div>

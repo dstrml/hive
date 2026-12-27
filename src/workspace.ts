@@ -26,6 +26,7 @@ export type Chat = {
   project: string | null
   pinned: boolean
   updated: number
+  external: boolean
 }
 export type Library = { chats: Chat[]; projects: string[] }
 export type Turn = {
@@ -46,7 +47,13 @@ export type Approval = {
   question: boolean
 }
 type AgentEvent = BlockEvent | Approval | { kind: "ready" }
-export type Running = { id: string; startedAt: number; starting: boolean; approval?: Approval; stopping?: boolean }
+export type Running = {
+  id: string
+  startedAt: number
+  starting: boolean
+  approval?: Approval
+  stopping?: boolean
+}
 type Draft = { text: string; files: string[]; badges: Badge[] }
 type Page = { id: string | null; project: string | null; agent: Agent }
 export type Panel =
@@ -81,6 +88,10 @@ export function useWorkspace() {
   const [options, setOptions] = useStored<Partial<Record<Agent, AgentOptions>>>("options", {})
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [threads, setThreads] = useState<Record<string, Turn[]>>({})
+  const [historyFailure, setHistoryFailure] = useState<{ chat: string; message: string } | null>(null)
+  const [historyAttempt, retry] = useState(0)
+  const [scans, setScans] = useState<Record<string, { pending: boolean; failures: string[] }>>({})
+  const scanRefresh = useRef<number | null>(null)
   const [runs, setRuns] = useState<Record<string, Running>>({})
   const [git, setGit] = useState<{ project: string; branch: string } | null>(null)
   const [unread, setUnread] = useState<Set<string>>(new Set())
@@ -112,6 +123,39 @@ export function useWorkspace() {
     setPaths(found)
     return found
   }, [])
+  async function scan(project: string, reportErrors = false) {
+    if (!desktop || scans[project]) return
+    setScans((old) => ({ ...old, [project]: { pending: true, failures: [] } }))
+    try {
+      const available = Object.keys(paths).length ? paths : await detect()
+      const installed = agentIds.filter((agent) => available?.[agent])
+      const results = await Promise.allSettled(
+        installed.map(async (agent) => {
+          await invoke("discover_sessions", { project, agent })
+          if (scanRefresh.current === null) {
+            scanRefresh.current = window.setTimeout(() => {
+              scanRefresh.current = null
+              refresh().catch(error)
+            }, 150)
+          }
+        }),
+      )
+      const failures = results.flatMap((r, i) =>
+        r.status === "rejected" ? [agents[installed[i]].name + " · " + String(r.reason)] : [],
+      )
+      if (scanRefresh.current !== null) {
+        window.clearTimeout(scanRefresh.current)
+        scanRefresh.current = null
+        await refresh()
+      }
+      setScans((old) => ({ ...old, [project]: { pending: false, failures } }))
+      if (reportErrors && failures.length) error(failures.join("\n"))
+    } catch (reason) {
+      setScans((old) => ({ ...old, [project]: { pending: false, failures: [String(reason)] } }))
+      error(reason)
+    }
+  }
+
   useEffect(() => {
     if (!desktop) return
     refresh().catch(error)
@@ -154,15 +198,19 @@ export function useWorkspace() {
   useEffect(() => {
     if (!id || loaded) return
     let live = true
+    setHistoryFailure(null)
     invoke<Turn[]>("history", { chat: id })
       .then((data) => {
         if (live) setThreads((old) => ({ ...old, [id]: data }))
+        if (chat?.external) refresh().catch(error)
       })
-      .catch(error)
+      .catch((reason) => {
+        if (live) setHistoryFailure({ chat: id, message: String(reason) })
+      })
     return () => {
       live = false
     }
-  }, [id, loaded, error])
+  }, [id, loaded, chat?.external, historyAttempt, error, refresh])
   useEffect(() => {
     if (!desktop || !project) return
     let live = true
@@ -276,7 +324,7 @@ export function useWorkspace() {
   async function edit(c: Chat, action: string, title = "") {
     try {
       await invoke("edit_chat", { chat: c.id, action, title })
-      if (action === "delete") {
+      if (action === "delete" || action === "hide") {
         forget((p) => p.id === c.id)
         setThreads((old) => {
           const next = { ...old }
@@ -308,6 +356,7 @@ export function useWorkspace() {
     if (!id) {
       const preview: Chat = {
         id: chatId,
+        external: false,
         project,
         agent,
         title: prompt.slice(0, 72),
@@ -371,6 +420,10 @@ export function useWorkspace() {
   }
   return {
     ...library,
+    scan,
+    scans,
+    historyError: historyFailure?.chat === id ? historyFailure.message : null,
+    retryHistory: () => retry((n) => n + 1),
     paths,
     detect,
     panel,

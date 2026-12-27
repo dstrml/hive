@@ -23,6 +23,7 @@ import { agentIds, agents, desktop, fileName, type Agent, type Approval, type Wo
 import { Logo, Menu } from "./controls"
 import { useCompletions } from "./CommandMenu"
 import { PromptInput } from "./PromptInput"
+import { useDictation } from "./Dictation"
 import roostIcon from "../src-tauri/icons/128x128@2x.png"
 
 function ProjectPicker({ w }: { w: Workspace }) {
@@ -331,6 +332,7 @@ function RequestCard({ w, request }: { w: Workspace; request: Approval }) {
 
 export function Composer({ w }: { w: Workspace }) {
   const { draft, input, agent, running } = w
+  const voice = useDictation(w)
   const completions = useCompletions(w)
   return (
     <div className="composer-wrap">
@@ -361,11 +363,23 @@ export function Composer({ w }: { w: Workspace }) {
         <PromptInput w={w} completions={completions} />
         {completions.menu}
         <div className="composer-actions">
-          <button className="icon attach" title="Reference local files" onClick={w.pickFiles}>
-            <Plus size={20} />
-          </button>
+          {voice.active ? (
+            <button
+              className="icon attach"
+              aria-label="Cancel dictation"
+              title="Cancel (Esc)"
+              onClick={voice.cancel}
+            >
+              <X size={18} />
+            </button>
+          ) : (
+            <button className="icon attach" title="Reference local files" onClick={w.pickFiles}>
+              <Plus size={20} />
+            </button>
+          )}
           <Menu
             className="agent-picker"
+            disabled={voice.active}
             label="Choose agent"
             placement="above"
             trigger={
@@ -395,7 +409,8 @@ export function Composer({ w }: { w: Workspace }) {
               </button>
             ))}
           </Menu>
-          <ModelPicker w={w} key={agent} buttonRef={completions.modelButton} />
+          {!voice.active && <ModelPicker w={w} key={agent} buttonRef={completions.modelButton} />}
+          {voice.controls}
           {running ? (
             <button className="send" title="Stop (Esc)" disabled={running.stopping} onClick={w.stop}>
               <Square size={13} strokeWidth={3} fill="currentColor" />
@@ -404,7 +419,7 @@ export function Composer({ w }: { w: Workspace }) {
             <button
               className="send"
               title="Send (Enter)"
-              disabled={!draft.text.trim() || !w.turns}
+              disabled={voice.active || !draft.text.trim() || !w.turns}
               onClick={completions.submit}
             >
               <ArrowUp size={19} strokeWidth={2.4} />

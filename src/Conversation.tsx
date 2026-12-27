@@ -1,7 +1,15 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import Markdown, { defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { ArrowDown, ChevronRight, CircleAlert, File, RotateCcw, SquareTerminal } from "lucide-react"
+import {
+  ArrowDown,
+  ChevronRight,
+  CircleAlert,
+  File,
+  LoaderCircle,
+  RotateCcw,
+  SquareTerminal,
+} from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { fileName, type Turn, type Workspace } from "./workspace"
 import { CopyButton } from "./controls"
@@ -165,6 +173,10 @@ export function Conversation({ w }: { w: Workspace }) {
   const transcript = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const [away, setAway] = useState(false)
+  const updateFollow = useCallback((view: HTMLDivElement, threshold: number) => {
+    follow.current = view.scrollHeight - view.scrollTop - view.clientHeight <= threshold
+    setAway(!follow.current)
+  }, [])
   function scroll() {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
   }
@@ -172,25 +184,43 @@ export function Conversation({ w }: { w: Workspace }) {
     if (follow.current) scroll()
   }, [w.turns, w.running?.approval])
   useEffect(() => {
+    const view = ref.current!
+    const content = transcript.current!
+    const disclosures = new MutationObserver(() => updateFollow(view, 1))
+    disclosures.observe(content, { subtree: true, attributeFilter: ["open"] })
     const observer = new ResizeObserver(() => {
       if (follow.current) scroll()
     })
-    observer.observe(ref.current!)
-    observer.observe(transcript.current!)
-    return () => observer.disconnect()
-  }, [])
+    observer.observe(view)
+    observer.observe(content)
+    return () => {
+      disclosures.disconnect()
+      observer.disconnect()
+    }
+  }, [updateFollow])
   return (
     <>
       <div
         className="messages"
         ref={ref}
-        onScroll={(e) => {
-          const view = e.currentTarget
-          follow.current = view.scrollHeight - view.scrollTop - view.clientHeight < 72
-          setAway(!follow.current)
-        }}
+        onScroll={(e) => updateFollow(e.currentTarget, follow.current ? 72 : 1)}
       >
         <div className="transcript" ref={transcript}>
+          {!w.turns &&
+            (w.historyError ? (
+              <div className="history-state">
+                <CircleAlert size={17} />
+                {w.historyError}
+                <button className="secondary" onClick={w.retryHistory}>
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <div className="history-state" role="status">
+                <LoaderCircle size={16} className="spin" />
+                Loading conversation…
+              </div>
+            ))}
           {w.turns?.map((turn) => (
             <Message key={turn.id} turn={turn} w={w} />
           ))}
