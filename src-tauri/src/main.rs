@@ -5,6 +5,7 @@ mod agents;
 mod dictation;
 mod images;
 mod store;
+mod updater;
 
 use agents::{AGENTS, Answer, Event, Output, Request};
 use std::{collections::HashMap, sync::Mutex};
@@ -287,6 +288,7 @@ fn main() {
             });
         })
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Runs::default())
@@ -314,6 +316,8 @@ fn main() {
             dictation::dictate,
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             dictation::dictation_stop,
+            updater::check_for_updates,
+            updater::restart_after_update,
             installed,
             models,
             completions,

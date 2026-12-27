@@ -15,6 +15,8 @@ Use `bun run test` for the composer and Rust tests. They use simulated agent pro
 
 ## Use
 
+Release builds check for updates when Roost opens. Choose **Update**, **Skip This Version**, or **Later**. Use **Settings → Check for Updates** to see a skipped version again. Roost waits for you to restart if you have running agents, active dictation, or unsent drafts. Development builds only check on request and never install updates.
+
 Choose an agent in the sidebar. Use ⌘O to open a trusted folder, ⌘N for a new chat, ⌘K to search, and Escape to stop a response. The plus button and drag and drop add local paths to the message. The CLI needs permission to read those paths.
 
 On Apple Silicon Macs, click the microphone or tap ⌘D to start dictating. Click again or press Enter to transcribe. You can also hold ⌘D and release it to finish. Escape cancels. Right-click the microphone to choose an input. Recordings stop after 60 seconds. Text is inserted at the cursor for editing before you send it.
@@ -45,9 +47,15 @@ Each CLI uses its own sign-in, model provider and access settings. A green dot m
 
 For a test build, open **Actions → Release → Run workflow** and select Apple Silicon, Intel, or both. Manual runs upload DMGs and debug symbols without publishing a release.
 
-To publish, match the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Update `src-tauri/Cargo.lock` and add a matching heading such as `## 0.1.0` to the [changelog](.github/release/CHANGELOG.md). Push the matching tag, such as `v0.1.0`. The workflow publishes both DMGs and `SHA256SUMS` on GitHub. Tags like `v0.1.0-beta.1` create prereleases.
+Before the first tagged release, generate a dedicated updater key pair once with `bun run tauri signer generate -w ~/.tauri/roost.key`. Back up the key and password securely. Installed copies trust the original key for future updates.
 
-Without signing secrets, the workflow uses ad-hoc signing and Gatekeeper may block the app. To distribute a notarized app, configure these GitHub Actions secrets in Roost.
+In **Settings → Secrets and variables → Actions** on GitHub, set the variable `TAURI_SIGNING_PUBLIC_KEY` to the contents of `roost.key.pub`. Set the secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of `roost.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password if you used one. The workflow embeds only the public key in the app.
+
+Roost needs a public release feed. By default, releases go to this repository. To keep the source private, set the variable `ROOST_RELEASE_REPO` to a separate public GitHub repository such as `owner/roost-releases`. Give it an initial commit and set the secret `ROOST_RELEASE_TOKEN` to a fine-grained token with **Contents** read and write access to that repository. This publishes the release notes and binaries there. Choose the destination before distributing the first build.
+
+To publish, match the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Update `src-tauri/Cargo.lock` and add a matching heading such as `## 0.1.0` to the [changelog](.github/release/CHANGELOG.md). Push the matching tag, such as `v0.1.0`. The workflow publishes both DMGs, signed update archives, `latest.json`, and `SHA256SUMS`. Tags like `v0.1.0-beta.1` create prereleases outside the stable feed.
+
+Apple signing is separate. Without Apple credentials, the workflow uses ad-hoc signing and Gatekeeper may block the app. To distribute a notarized app, configure these GitHub Actions secrets in Roost.
 
 - For signing, set `MACOS_CERTIFICATE` to a base64-encoded Developer ID Application .p12 file and set `MACOS_CERTIFICATE_PASSWORD`. Optionally set `MACOS_SIGNING_IDENTITY` to select a certificate and `MACOS_PROVISIONING_PROFILE` to a base64-encoded profile.
 - For notarization, also set `APPLE_NOTARIZATION_KEY` to the raw contents of the App Store Connect .p8 file, along with `APPLE_NOTARIZATION_KEY_ID`, `APPLE_NOTARIZATION_ISSUER_ID`, and `APPLE_NOTARIZATION_TEAM` (the Apple team ID).

@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core"
 import { getCurrentWebview } from "@tauri-apps/api/webview"
 import type { EditorView } from "@codemirror/view"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useUpdater } from "./updater"
 import { trimPrompt, type Badge } from "./badges"
 import { applyBlockEvent, type Block, type BlockEvent } from "./blocks"
 import codex from "@lobehub/icons-static-svg/icons/codex-color.svg"
@@ -110,6 +111,10 @@ export function useWorkspace() {
   const current = useRef(id)
   const libraryTicket = useRef(0)
   const error = useCallback((reason: unknown) => setToast(String(reason)), [])
+  const updater = useUpdater(
+    Object.keys(runs).length > 0 || Object.values(drafts).some((d) => d.text.length > 0 || d.files.length > 0),
+    error,
+  )
   const focus = useCallback(() => requestAnimationFrame(() => input.current?.focus()), [])
 
   const refresh = useCallback(async () => {
@@ -420,6 +425,7 @@ export function useWorkspace() {
   }
   return {
     ...library,
+    updater,
     scan,
     scans,
     historyError: historyFailure?.chat === id ? historyFailure.message : null,

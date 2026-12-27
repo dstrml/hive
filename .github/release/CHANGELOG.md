@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check for signed app updates at launch or from Settings. Skip a version or update when you're ready.
+
 ## 0.1.0
 
 - Chat with Codex, Claude, Antigravity, and OpenCode from one Mac app.

@@ -195,6 +195,7 @@ header .navigation .toggle { margin-right: 5px; }
   background: var(--float);
 }
 .header-button svg { width: 15px; height: 15px; }
+.update-status { font-size: 12px; color: var(--sub); white-space: nowrap; }
 .mobile-toggle { display: none; }
 .primary, .send { background: var(--ink); color: var(--invert); }
 .primary:enabled:hover, .send:enabled:hover { opacity: .82; background: var(--ink); }

@@ -93,3 +93,11 @@ if "$notarize"; then
   xcrun stapler validate "$dmg"
 fi
 hdiutil verify "$dmg"
+
+if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
+  if "$notarize"; then
+    xcrun stapler staple "$app"
+    xcrun stapler validate "$app"
+  fi
+  COPYFILE_DISABLE=1 tar -czf "$out/Roost-$arch.app.tar.gz" -C "$work/disk" Roost.app
+fi

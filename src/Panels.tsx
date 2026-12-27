@@ -6,6 +6,7 @@ import { Logo } from "./controls"
 
 function Settings({ w }: { w: Workspace }) {
   const [checking, setChecking] = useState(false)
+  const { updater } = w
   return (
     <>
       <h2>Settings</h2>
@@ -20,6 +21,24 @@ function Settings({ w }: { w: Workspace }) {
           ))}
         </div>
       </div>
+      {desktop && (
+        <div className="preference">
+          <div>
+            <strong>Roost {updater.version}</strong>
+            <p role="status">
+              {updater.installed ? `Version ${updater.installed} is ready.` : updater.status}
+            </p>
+          </div>
+          {updater.installed ? (
+            <button className="primary" onClick={updater.restart}>Restart Roost</button>
+          ) : (
+            <button className="secondary" disabled={updater.busy} onClick={updater.check}>
+              <RefreshCw className={updater.busy ? "spin" : ""} size={13} />
+              {updater.busy ? (updater.status ? "Updating…" : "Checking…") : "Check for Updates"}
+            </button>
+          )}
+        </div>
+      )}
       <div className="preference">
         <strong>Local agents</strong>
         <button

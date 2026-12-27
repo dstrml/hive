@@ -31,7 +31,9 @@ if (tagged) {
   const versionsByTag = tags.stdout.toString().trim().split("\n")
   const previous = versionsByTag.slice(versionsByTag.indexOf(tag) + 1).find((t) => /^v\d+\.\d+\.\d+$/.test(t))
   const body = [read(".github/release/body.md").trim(), "## What's new", changes]
-  if (previous) body.push(`[Full changelog](https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${tag})`)
+  if (previous && Bun.env.RELEASE_REPO === GITHUB_REPOSITORY) {
+    body.push(`[Full changelog](https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${tag})`)
+  }
   writeFileSync("release-notes.md", body.join("\n\n") + "\n")
 }
 

@@ -67,6 +67,13 @@ function App() {
           </strong>
           {w.chat && <ChatMenu w={w} chat={w.chat} />}
           <div className="header-actions">
+            {w.updater.installed ? (
+              <button className="header-button" onClick={w.updater.restart}>
+                Restart to use {w.updater.installed}
+              </button>
+            ) : w.updater.busy && w.updater.status ? (
+              <span className="update-status" role="status">{w.updater.status}</span>
+            ) : null}
             {!w.sidebar && (
               <button className="icon" title="New chat (⌘N)" onClick={() => w.newChat()}>
                 <SquarePen size={17} />

@@ -49,6 +49,10 @@ struct Session {
 
 static CURRENT: Mutex<Option<Session>> = Mutex::new(None);
 
+pub fn active() -> bool {
+    CURRENT.lock().map_or(true, |session| session.is_some())
+}
+
 pub fn cancel() {
     if let Ok(active) = CURRENT.lock()
         && let Some(session) = active.as_ref()
