@@ -1,61 +1,76 @@
 # Roost
 
-A macOS desktop app for chatting with local coding agents. Built with Tauri, Rust, React and TypeScript.
+Roost is a macOS app for chatting with Codex, Claude Code, Antigravity, and OpenCode. Organize chats by project, run agents side by side, and continue conversations you started in Terminal.
 
-## Run
+## Get started
 
-Install Bun, Rust and the Xcode command line tools. Install at least one agent CLI and sign in from Terminal.
+Roost requires macOS 13 or later. Install at least one supported agent’s command-line tool and sign in from Terminal. Roost uses each agent’s existing account, models, and permissions.
+
+1. Download `Roost-aarch64.dmg` for Apple Silicon or `Roost-x86_64.dmg` for Intel from the latest Roost release.
+2. Open the disk image and drag Roost into Applications.
+3. Open Roost and choose an agent in the sidebar. A green dot means Roost found the command-line tool.
+4. Press ⌘O to open a trusted project folder, then ⌘N to start a chat.
+
+If an agent is missing, open **Settings → Local agents → Refresh**. For a custom installation, see [Agent connections](#agent-connections).
+
+## Projects and chats
+
+Each chat keeps its original agent, working folder, and session ID. Choosing another agent starts a new chat. You can run several chats at once. Agents working in the same folder can see and change the same files.
+
+Projects start collapsed. The first time you expand a folder, Roost looks for existing agent chats there. A history icon marks discovered chats. Use **Refresh chats** to check again or ⌘K to search by title.
+
+Opening a discovered chat saves a copy of its visible messages in Roost. Follow-ups use the original agent session. Messages added in another app after import won’t appear in the saved copy.
+
+Roost shows permission requests from the agent. Actions the agent already has permission to perform may run without a prompt. Press Escape to stop a response.
+
+## Writing a message
+
+Use the plus button or drag files into the composer to reference local paths. The agent needs permission to read them.
+
+Type `/` at the start of a message for commands or `$` in a prompt for skills. Use ↑ and ↓ to browse, Tab to insert, Enter to choose, and Escape to dismiss. Suggestions depend on the agent and project.
+
+Roost supports `/model`, `/permissions`, `/files`, `/new`, `/resume`, `/skills`, `/settings`, and `/stop`. If an agent uses the same command name, the Roost action appears with an `app:` prefix. Codex also supports `/review` with optional instructions and `/compact` in an existing conversation.
+
+Replies support Markdown and inline images. Relative image paths start in the chat’s working folder. Click an image to enlarge it and press Escape to close it.
+
+### Voice dictation
+
+On Apple Silicon, click the microphone or press ⌘D to download the speech model on first use (about 700 MB). Roost transcribes speech on your Mac and keeps audio in memory.
+
+Click the microphone or press ⌘D to start recording. Click again or press Enter to transcribe. You can also hold ⌘D and release it to finish. Press Escape to cancel or right-click the microphone to choose an input. Recordings stop after 60 seconds. You can edit the text before sending it.
+
+## Updates
+
+Roost checks for updates when it opens. Choose **Update**, **Skip This Version**, or **Later**. To revisit a skipped version, use **Settings → Check for Updates**. If an agent or dictation is active, or you have an unsent draft, Roost waits for you to restart.
+
+## Local data and privacy
+
+Roost stores chats and project paths in `~/Library/Application Support/org.dstrml.roost/workspace.sqlite3`. Chats without a project use a folder under `chats/` beside the database. Speech models live under `dictation/models/`.
+
+**Hide from Roost** and **Delete chat** leave the agent’s own history and project files intact. Deleting a chat removes its local transcript from Roost.
+
+Local image previews support files up to 32 MiB in the working folder or attached to the message. Roost also displays embedded images and fetches HTTPS images directly from their hosts without sending a referrer.
+
+## Development
+
+Roost uses Tauri, Rust, React, and TypeScript. Install Bun, Rust, and the Xcode command line tools. Run these commands from the project root.
 
 ```sh
 bun install
 bun run dev
 ```
 
-Use `bun run test` for the composer and Rust tests. They use simulated agent processes and a temporary database. Build the Mac app with `bun run tauri build --bundles app`. The result is `src-tauri/target/release/bundle/macos/Roost.app`.
+Development builds only check for updates on request and never install them.
 
-## Use
+Run `bun run test` for the frontend and Rust tests. The tests use simulated agent processes and temporary databases.
 
-Release builds check for updates when Roost opens. Choose **Update**, **Skip This Version**, or **Later**. Use **Settings → Check for Updates** to see a skipped version again. Roost waits for you to restart if you have running agents, active dictation, or unsent drafts. Development builds only check on request and never install updates.
+Build a local app with `bun run tauri build --bundles app`. The output is `src-tauri/target/release/bundle/macos/Roost.app`.
 
-Choose an agent in the sidebar. Use ⌘O to open a trusted folder, ⌘N for a new chat, ⌘K to search, and Escape to stop a response. The plus button and drag and drop add local paths to the message. The CLI needs permission to read those paths.
+### Agent connections
 
-On Apple Silicon Macs, click the microphone or tap ⌘D to start dictating. Click again or press Enter to transcribe. You can also hold ⌘D and release it to finish. Escape cancels. Right-click the microphone to choose an input. Recordings stop after 60 seconds. Text is inserted at the cursor for editing before you send it.
+The Rust adapters communicate with installed tools over standard input and output. To override automatic detection, set the corresponding environment variable to the executable’s absolute path before starting Roost.
 
-Dictation runs on this Mac. On first use, click the microphone or press ⌘D. Roost downloads and verifies Parakeet v3 in `~/Library/Application Support/org.dstrml.roost/dictation/models/`. Notarized builds include ONNX Runtime. Other builds download it with the model. The total download is about 700 MB. Once ready, click the microphone or press ⌘D again to record. Roost keeps audio in memory.
-
-Type `/` at the start of a message for commands, or `$` in a prompt for skills. Use ↑ and ↓ to move, Tab to insert, Enter to choose, and Escape to dismiss. Suggestions depend on the agent and folder.
-
-Use `/model`, `/permissions`, `/files`, `/new`, `/resume`, `/skills`, `/settings`, or `/stop` for workspace actions. If an agent uses the same command name, the app action appears with an `app:` prefix. Codex supports `/review` with optional instructions and `/compact` in an existing conversation.
-
-Markdown images such as `![Diagram](docs/diagram.png)` appear in replies. Relative paths start in the chat's working folder. Local previews support files up to 32 MiB in that folder or attached to that message. Embedded images and HTTPS images also display inline. HTTPS images load directly from their host without a referrer. Click an image to enlarge it and press Escape to close.
-
-Each chat keeps its original agent, folder and CLI session ID. Selecting another agent starts a new chat. Chats can run at the same time. Edits in the same project affect the same files.
-
-Projects start collapsed. Roost checks each folder once per app session, the first time you expand it or choose **Refresh chats**. Reopening the folder uses the saved results. The history icon marks chats found in the agent’s own history. Search matches their titles.
-
-Opening a discovered chat saves a copy of its visible messages in Roost. Follow-ups use the original agent session and working folder. Messages added in another app after import aren’t mirrored into the saved copy. **Hide from Roost** and **Delete chat** leave the agent’s original chat intact.
-
-## Connections
-
-The Rust adapters use the installed CLIs over standard input and output. Codex uses `codex app-server`, Claude uses bidirectional `stream-json`, and Antigravity and OpenCode use `agy acp` and `opencode acp`. For custom installs, set the absolute path in `CODEX_EXECUTABLE`, `CLAUDE_EXECUTABLE`, `AGY_EXECUTABLE` or `OPENCODE_EXECUTABLE` before starting the app.
-
-Roost saves chats and project paths in `~/Library/Application Support/org.dstrml.roost/workspace.sqlite3`. Chats without a project get a folder under `chats/` beside the database. Deleting a chat removes its local transcript from the app. Files and the CLI's own session history remain.
-
-Each CLI uses its own sign-in, model provider and access settings. A green dot means the executable was found. The app shows permission requests sent by the CLI. Actions already permitted by the CLI may run without a prompt.
-
-## Releases
-
-For a test build, open **Actions → Release → Run workflow** and select Apple Silicon, Intel, or both. Manual runs upload DMGs and debug symbols without publishing a release.
-
-Before the first tagged release, generate a dedicated updater key pair once with `bun run tauri signer generate -w ~/.tauri/roost.key`. Back up the key and password securely. Installed copies trust the original key for future updates.
-
-In **Settings → Secrets and variables → Actions** on GitHub, set the variable `TAURI_SIGNING_PUBLIC_KEY` to the contents of `roost.key.pub`. Set the secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of `roost.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password if you used one. The workflow embeds only the public key in the app.
-
-Roost needs a public release feed. By default, releases go to this repository. To keep the source private, set the variable `ROOST_RELEASE_REPO` to a separate public GitHub repository such as `owner/roost-releases`. Give it an initial commit and set the secret `ROOST_RELEASE_TOKEN` to a fine-grained token with **Contents** read and write access to that repository. This publishes the release notes and binaries there. Choose the destination before distributing the first build.
-
-To publish, match the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Update `src-tauri/Cargo.lock` and add a matching heading such as `## 0.1.0` to the [changelog](.github/release/CHANGELOG.md). Push the matching tag, such as `v0.1.0`. The workflow publishes both DMGs, signed update archives, `latest.json`, and `SHA256SUMS`. Tags like `v0.1.0-beta.1` create prereleases outside the stable feed.
-
-Apple signing is separate. Without Apple credentials, the workflow uses ad-hoc signing and Gatekeeper may block the app. To distribute a notarized app, configure these GitHub Actions secrets in Roost.
-
-- For signing, set `MACOS_CERTIFICATE` to a base64-encoded Developer ID Application .p12 file and set `MACOS_CERTIFICATE_PASSWORD`. Optionally set `MACOS_SIGNING_IDENTITY` to select a certificate and `MACOS_PROVISIONING_PROFILE` to a base64-encoded profile.
-- For notarization, also set `APPLE_NOTARIZATION_KEY` to the raw contents of the App Store Connect .p8 file, along with `APPLE_NOTARIZATION_KEY_ID`, `APPLE_NOTARIZATION_ISSUER_ID`, and `APPLE_NOTARIZATION_TEAM` (the Apple team ID).
+- Codex uses `codex app-server` with `CODEX_EXECUTABLE`.
+- Claude Code uses bidirectional `stream-json` with `CLAUDE_EXECUTABLE`.
+- Antigravity uses `agy acp` with `AGY_EXECUTABLE`.
+- OpenCode uses `opencode acp` with `OPENCODE_EXECUTABLE`.
