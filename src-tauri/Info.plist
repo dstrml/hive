@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Roost uses your microphone to turn speech into editable chat drafts on this Mac.</string>
+  <string>Hive uses your microphone to turn speech into editable chat drafts on this Mac.</string>
 </dict>
 </plist>

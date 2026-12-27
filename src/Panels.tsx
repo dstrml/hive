@@ -24,13 +24,13 @@ function Settings({ w }: { w: Workspace }) {
       {desktop && (
         <div className="preference">
           <div>
-            <strong>Roost {updater.version}</strong>
+            <strong>Hive {updater.version}</strong>
             <p role="status">
               {updater.installed ? `Version ${updater.installed} is ready.` : updater.status}
             </p>
           </div>
           {updater.installed ? (
-            <button className="primary" onClick={updater.restart}>Restart Roost</button>
+            <button className="primary" onClick={updater.restart}>Restart Hive</button>
           ) : (
             <button className="secondary" disabled={updater.busy} onClick={updater.check}>
               <RefreshCw className={updater.busy ? "spin" : ""} size={13} />

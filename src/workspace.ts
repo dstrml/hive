@@ -12,9 +12,9 @@ import opencode from "@lobehub/icons-static-svg/icons/opencode.svg"
 
 export const agents = {
   codex: { name: "Codex", icon: codex, binary: "codex" },
-  claude: { name: "Claude", icon: claude, binary: "claude" },
   antigravity: { name: "Antigravity", icon: antigravity, binary: "agy" },
   opencode: { name: "OpenCode", icon: opencode, binary: "opencode" },
+  claude: { name: "Claude", icon: claude, binary: "claude" },
 }
 export type Agent = keyof typeof agents
 export const agentIds = Object.keys(agents) as Agent[]

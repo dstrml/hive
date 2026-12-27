@@ -10,9 +10,9 @@ esac
 
 release="${CARGO_TARGET_DIR:-src-tauri/target}/$arch-apple-darwin/release"
 out="${ARTIFACT_DIR:-artifacts}"
-dmg="$out/Roost-$arch.dmg"
+dmg="$out/Hive-$arch.dmg"
 mkdir -p "$out"
-work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/roost.XXXXXXXX")
+work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hive.XXXXXXXX")
 keychain="$work/release.keychain-db"
 cleanup() {
   if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" || true; fi
@@ -20,16 +20,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-app="$work/disk/Roost.app"
-binary="$app/Contents/MacOS/roost"
+app="$work/disk/Hive.app"
+binary="$app/Contents/MacOS/hive"
 mkdir "$work/disk"
-ditto "$release/bundle/macos/Roost.app" "$app"
+ditto "$release/bundle/macos/Hive.app" "$app"
 ln -s /Applications "$work/disk/Applications"
 lipo "$binary" -verify_arch "$cpu"
-symbols=$(cd "$release/roost.dSYM" && pwd -P)
+symbols=$(cd "$release/hive.dSYM" && pwd -P)
 uuid=$(dwarfdump --uuid "$binary" | awk '{print $2}')
 [[ -n "$uuid" && "$uuid" == "$(dwarfdump --uuid "$symbols" | awk '{print $2}')" ]]
-ditto -c -k --keepParent "$symbols" "$out/Roost-$arch.dSYM.zip"
+ditto -c -k --keepParent "$symbols" "$out/Hive-$arch.dSYM.zip"
 strip -x "$binary"
 
 notarize=false
@@ -82,7 +82,7 @@ fi
 
 codesign "${sign[@]}" --entitlements src-tauri/Entitlements.plist "$app"
 codesign --verify --strict --deep "$app"
-hdiutil create -volname Roost -srcfolder "$work/disk" -format UDZO "$dmg"
+hdiutil create -volname Hive -srcfolder "$work/disk" -format UDZO "$dmg"
 
 if "$notarize"; then
   codesign "${sign[@]}" "$dmg"
@@ -99,5 +99,5 @@ if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
     xcrun stapler staple "$app"
     xcrun stapler validate "$app"
   fi
-  COPYFILE_DISABLE=1 tar -czf "$out/Roost-$arch.app.tar.gz" -C "$work/disk" Roost.app
+  COPYFILE_DISABLE=1 tar -czf "$out/Hive-$arch.app.tar.gz" -C "$work/disk" Hive.app
 fi

@@ -15,7 +15,7 @@ fn skipped(path: &Path, version: &str, manual: bool) -> bool {
 
 async fn offer(app: &AppHandle, update: &Update) -> MessageDialogResult {
     let mut dialog = app.dialog().message(format!(
-        "Roost {} is available. You have {}.\n\nRoost will download the update in the background and restart if you have no unfinished work.",
+        "Hive {} is available. You have {}.\n\nHive will download the update in the background and restart if you have no unfinished work.",
         update.version, update.current_version
     ))
     .title("Update available")
@@ -64,7 +64,7 @@ pub async fn check_for_updates(
         Ok(Some(update)) => update,
         Ok(None) => {
             if manual {
-                let _ = progress.send("Roost is up to date.".into());
+                let _ = progress.send("Hive is up to date.".into());
             }
             return Ok(None);
         }
@@ -73,7 +73,7 @@ pub async fn check_for_updates(
     };
     if !can_install {
         let _ = progress.send(format!(
-            "Roost {} is available. Install a release build to enable updates.",
+            "Hive {} is available. Install a release build to enable updates.",
             update.version
         ));
         return Ok(None);

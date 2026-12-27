@@ -14,7 +14,7 @@ const actions = {
   files: "Reference local files",
   new: "Start a new chat in this project",
   resume: "Search saved chats",
-  settings: "Open Roost settings",
+  settings: "Open Hive settings",
   stop: "Stop the current response",
 }
 

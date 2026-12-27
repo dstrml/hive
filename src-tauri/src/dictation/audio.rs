@@ -203,12 +203,12 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-#[ignore = "requires a local Parakeet model and ROOST_TEST_WAV with mono 16-bit speech"]
+#[ignore = "requires a local Parakeet model and HIVE_TEST_WAV with mono 16-bit speech"]
 fn transcribe_local_speech() {
     let root = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-        .join("Library/Application Support/org.dstrml.roost");
+        .join("Library/Application Support/org.dstrml.hive");
     let dir = super::model::available(&root).unwrap();
-    let mut file = hound::WavReader::open(std::env::var_os("ROOST_TEST_WAV").unwrap()).unwrap();
+    let mut file = hound::WavReader::open(std::env::var_os("HIVE_TEST_WAV").unwrap()).unwrap();
     assert_eq!(file.spec().channels, 1);
     let rate = file.spec().sample_rate;
     let audio = file

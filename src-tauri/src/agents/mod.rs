@@ -345,7 +345,7 @@ fn result(frame: &Value) -> Result<&Value, String> {
 }
 
 fn info() -> Value {
-    json!({"name":env!("CARGO_PKG_NAME"),"title":"Roost","version":env!("CARGO_PKG_VERSION")})
+    json!({"name":env!("CARGO_PKG_NAME"),"title":"Hive","version":env!("CARGO_PKG_VERSION")})
 }
 
 pub async fn run(

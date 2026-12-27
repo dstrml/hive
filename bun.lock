@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "roost",
+      "name": "hive",
       "dependencies": {
         "@codemirror/commands": "^6.11.2",
         "@codemirror/state": "^6.7.6",

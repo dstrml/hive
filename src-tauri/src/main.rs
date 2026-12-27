@@ -337,5 +337,5 @@ fn main() {
             answer
         ])
         .run(tauri::generate_context!())
-        .expect("Unable to launch Roost");
+        .expect("Unable to launch Hive");
 }

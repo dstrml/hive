@@ -22,7 +22,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   BUN_VERSION: '1.5.0'
-  RELEASE_REPO: ${{ vars.ROOST_RELEASE_REPO || github.repository }}
+  RELEASE_REPO: ${{ vars.HIVE_RELEASE_REPO || github.repository }}
   TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
 
 jobs:
@@ -36,14 +36,14 @@ jobs:
         if: github.event_name == 'push'
         env:
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-          HAS_TOKEN: ${{ secrets.ROOST_RELEASE_TOKEN != '' }}
+          HAS_TOKEN: ${{ secrets.HIVE_RELEASE_TOKEN != '' }}
         run: |
           if [[ -z "$TAURI_SIGNING_PUBLIC_KEY" || "$HAS_KEY" != true ]]; then
             echo "::error::Set the TAURI_SIGNING_PUBLIC_KEY variable and TAURI_SIGNING_PRIVATE_KEY secret."
             exit 1
           fi
           if [[ "$RELEASE_REPO" != "$GITHUB_REPOSITORY" && "$HAS_TOKEN" != true ]]; then
-            echo "::error::Set ROOST_RELEASE_TOKEN to publish to the separate release repository."
+            echo "::error::Set HIVE_RELEASE_TOKEN to publish to the separate release repository."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -63,7 +63,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: roost-release-notes
+          name: hive-release-notes
           path: release-notes.md
           if-no-files-found: error
 
@@ -92,9 +92,9 @@ jobs:
       - name: Test on the native runner
         if: strategy.job-index == 0
         run: bun run test --locked
-      - name: Build Roost
+      - name: Build Hive
         env:
-          ROOST_BUNDLE_ONNX: ${{ matrix.arch == 'aarch64' && secrets.APPLE_NOTARIZATION_KEY != '' && '1' || '0' }}
+          HIVE_BUNDLE_ONNX: ${{ matrix.arch == 'aarch64' && secrets.APPLE_NOTARIZATION_KEY != '' && '1' || '0' }}
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
           CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
         run: |
@@ -120,21 +120,21 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           bun run tauri signer sign --app-version "${GITHUB_REF_NAME#v}" \
-            --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "artifacts/Roost-${{ matrix.arch }}.app.tar.gz"
+            --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "artifacts/Hive-${{ matrix.arch }}.app.tar.gz"
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: roost-release-${{ matrix.arch }}
+          name: hive-release-${{ matrix.arch }}
           path: |
-            artifacts/Roost-${{ matrix.arch }}.dmg
-            artifacts/Roost-${{ matrix.arch }}.app.tar.gz*
+            artifacts/Hive-${{ matrix.arch }}.dmg
+            artifacts/Hive-${{ matrix.arch }}.app.tar.gz*
           if-no-files-found: error
           compression-level: 0
       - name: Save debug symbols
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: roost-symbols-${{ matrix.arch }}
-          path: artifacts/Roost-${{ matrix.arch }}.dSYM.zip
+          name: hive-symbols-${{ matrix.arch }}
+          path: artifacts/Hive-${{ matrix.arch }}.dSYM.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -147,19 +147,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: roost-release-*
+          pattern: hive-release-*
           merge-multiple: true
       - name: Verify update signatures and create manifest
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y minisign
-          printf '%s' "$TAURI_SIGNING_PUBLIC_KEY" | base64 --decode > roost.pub
+          printf '%s' "$TAURI_SIGNING_PUBLIC_KEY" | base64 --decode > hive.pub
           base="https://github.com/$RELEASE_REPO/releases/download/$GITHUB_REF_NAME"
           platforms='{}'
           for arch in aarch64 x86_64; do
-            file="Roost-$arch.app.tar.gz"
+            file="Hive-$arch.app.tar.gz"
             base64 --decode < "$file.sig" > "$file.minisig"
-            minisign -Vm "$file" -p roost.pub
+            minisign -Vm "$file" -p hive.pub
             platforms=$(jq --arg key "darwin-$arch" --arg url "$base/$file" --rawfile sig "$file.sig" \
               '. + {($key): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<<"$platforms")
           done
@@ -168,12 +168,12 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_REPO: ${{ env.RELEASE_REPO }}
-          GH_TOKEN: ${{ env.RELEASE_REPO == github.repository && github.token || secrets.ROOST_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ env.RELEASE_REPO == github.repository && github.token || secrets.HIVE_RELEASE_TOKEN }}
         run: |
-          files=(Roost-aarch64.dmg Roost-x86_64.dmg Roost-aarch64.app.tar.gz Roost-x86_64.app.tar.gz latest.json)
+          files=(Hive-aarch64.dmg Hive-x86_64.dmg Hive-aarch64.app.tar.gz Hive-x86_64.app.tar.gz latest.json)
           sha256sum "${files[@]}" > SHA256SUMS
           flags=()
           if [[ "$GH_REPO" == "$GITHUB_REPOSITORY" ]]; then flags+=(--verify-tag); fi
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --title "Roost $GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" --title "Hive $GITHUB_REF_NAME" \
             --notes-file release-notes.md "${flags[@]}" "${files[@]}" SHA256SUMS

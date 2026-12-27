@@ -27,7 +27,7 @@ import {
 } from "lucide-react"
 import { agents, agentIds, fileName, desktop, type Chat, type Workspace } from "./workspace"
 import { Logo, Menu } from "./controls"
-import roostIcon from "../src-tauri/icons/64x64.png"
+import hiveIcon from "../src-tauri/icons/64x64.png"
 
 function age(timestamp: number) {
   const seconds = Date.now() / 1000 - timestamp
@@ -41,7 +41,7 @@ function age(timestamp: number) {
 export function Navigation({ w }: { w: Workspace }) {
   return (
     <div className="navigation" data-tauri-drag-region>
-      {!desktop && <img src={roostIcon} alt="Roost" width={28} height={28} draggable={false} />}
+      {!desktop && <img src={hiveIcon} alt="Hive" width={28} height={28} draggable={false} />}
       <button className="icon toggle" title="Toggle sidebar (⌘B)" onClick={() => w.setSidebar(!w.sidebar)}>
         <PanelLeft />
       </button>
@@ -61,7 +61,7 @@ export function ChatMenu({ w, chat }: { w: Workspace; chat: Chat }) {
       <Menu className="icon more" label="Chat options" align="end" trigger={<Ellipsis />}>
         <button onClick={() => w.edit(chat, "hide")}>
           <EyeOff />
-          Hide from Roost
+          Hide from Hive
         </button>
       </Menu>
     )

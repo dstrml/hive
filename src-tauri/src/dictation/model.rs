@@ -168,7 +168,7 @@ impl Asset {
 }
 
 fn bundled_runtime() -> bool {
-    option_env!("ROOST_BUNDLE_ONNX") == Some("1")
+    option_env!("HIVE_BUNDLE_ONNX") == Some("1")
 }
 
 fn installed_files() -> impl Iterator<Item = &'static Asset> {
@@ -254,7 +254,7 @@ pub(super) fn load(dir: &Path) -> Result<ParakeetTDT, String> {
             .map_err(err)?
             .parent()
             .and_then(Path::parent)
-            .ok_or("Could not locate Roost's app bundle.")?
+            .ok_or("Could not locate Hive's app bundle.")?
             .join("Frameworks")
             .join(LIBRARY.name)
     } else {
@@ -292,7 +292,7 @@ mod tests {
     #[ignore = "downloads and verifies the complete speech model and runtime"]
     fn install_from_network() {
         let temp = tempfile::tempdir().unwrap();
-        let root = std::env::var_os("ROOST_TEST_INSTALL_ROOT")
+        let root = std::env::var_os("HIVE_TEST_INSTALL_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| temp.path().to_owned());
         let control = Control {
@@ -307,9 +307,9 @@ mod tests {
     }
 
     #[test]
-    fn readiness_requires_a_complete_install_in_roosts_directory() {
+    fn readiness_requires_a_complete_install_in_the_app_directory() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("org.dstrml.roost");
+        let root = temp.path().join("org.dstrml.hive");
         let dir = root.join(MODEL);
         assert!(available(&root).is_none());
         fs::create_dir_all(&dir).unwrap();

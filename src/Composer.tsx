@@ -24,7 +24,7 @@ import { Logo, Menu } from "./controls"
 import { useCompletions } from "./CommandMenu"
 import { PromptInput } from "./PromptInput"
 import { useDictation } from "./Dictation"
-import roostIcon from "../src-tauri/icons/128x128@2x.png"
+import hiveIcon from "../src-tauri/icons/128x128@2x.png"
 
 function ProjectPicker({ w }: { w: Workspace }) {
   const name = w.project ? fileName(w.project) : "No project"
@@ -458,7 +458,7 @@ export function Welcome({ w }: { w: Workspace }) {
   return (
     <div className="welcome">
       <div className="welcome-inner">
-        <img className="roost-icon" src={roostIcon} alt="Roost" width={82} height={82} draggable={false} />
+        <img className="hive-icon" src={hiveIcon} alt="Hive" width={82} height={82} draggable={false} />
         <h1>What should we work on?</h1>
         <Composer w={w} />
         <div className="suggestions">

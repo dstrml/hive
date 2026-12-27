@@ -1820,6 +1820,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hive"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "cpal",
+ "hound",
+ "objc2",
+ "objc2-av-foundation",
+ "ort",
+ "parakeet-rs",
+ "rubato",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-updater",
+ "tempfile",
+ "time",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3639,34 +3667,6 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "roost"
-version = "0.1.0"
-dependencies = [
- "block2",
- "cpal",
- "hound",
- "objc2",
- "objc2-av-foundation",
- "ort",
- "parakeet-rs",
- "rubato",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-updater",
- "tempfile",
- "time",
- "tokio",
- "uuid",
 ]
 
 [[package]]
