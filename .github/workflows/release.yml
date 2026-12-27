@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      macos_aarch64:
+        description: macOS (Apple Silicon)
+        type: boolean
+        default: true
+      macos_x86_64:
+        description: macOS (Intel)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  BUN_VERSION: '1.5.0'
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      architectures: ${{ steps.prepare.outputs.architectures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Select builds and validate release notes
+        id: prepare
+        env:
+          BUILD_ARM: ${{ inputs.macos_aarch64 }}
+          BUILD_INTEL: ${{ inputs.macos_x86_64 }}
+        run: bun .github/release/prepare.ts
+      - name: Save release notes
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: roost-release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  bundle_mac:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.prepare.outputs.architectures) }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      TARGET: ${{ matrix.arch }}-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install build dependencies
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          bun install --frozen-lockfile
+      - name: Test on the native runner
+        if: strategy.job-index == 0
+        run: bun run test --locked
+      - name: Build Roost
+        env:
+          ROOST_BUNDLE_ONNX: ${{ matrix.arch == 'aarch64' && secrets.APPLE_NOTARIZATION_KEY != '' && '1' || '0' }}
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+        run: bun run tauri build --ci --bundles app --no-sign --target "$TARGET" -- --locked
+      - name: Package and sign disk image
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          APPLE_NOTARIZATION_KEY: ${{ secrets.APPLE_NOTARIZATION_KEY }}
+          APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
+          APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
+          APPLE_NOTARIZATION_TEAM: ${{ secrets.APPLE_NOTARIZATION_TEAM }}
+        run: bash .github/release/bundle-mac.sh "${{ matrix.arch }}"
+      - name: Upload DMG
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: roost-release-${{ matrix.arch }}
+          path: artifacts/Roost-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0
+      - name: Save debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: roost-symbols-${{ matrix.arch }}
+          path: artifacts/Roost-${{ matrix.arch }}.dSYM.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: bundle_mac
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: roost-release-*
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(Roost-aarch64.dmg Roost-x86_64.dmg)
+          sha256sum "${files[@]}" > SHA256SUMS
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Roost $GITHUB_REF_NAME" \
+            --notes-file release-notes.md "${flags[@]}" "${files[@]}" SHA256SUMS

@@ -19,7 +19,7 @@ Choose an agent in the sidebar. Use ⌘O to open a trusted folder, ⌘N for a ne
 
 On Apple Silicon Macs, click the microphone or tap ⌘D to start dictating. Click again or press Enter to transcribe. You can also hold ⌘D and release it to finish. Escape cancels. Right-click the microphone to choose an input. Recordings stop after 60 seconds. Text is inserted at the cursor for editing before you send it.
 
-Dictation runs on this Mac. On first use, click the microphone or press ⌘D. Roost downloads and verifies its own copy of Parakeet v3 and ONNX Runtime (about 704 MB) in `~/Library/Application Support/org.dstrml.roost/dictation/models/`. Once ready, click the microphone or press ⌘D again to record. Roost keeps audio in memory.
+Dictation runs on this Mac. On first use, click the microphone or press ⌘D. Roost downloads and verifies Parakeet v3 in `~/Library/Application Support/org.dstrml.roost/dictation/models/`. Notarized builds include ONNX Runtime. Other builds download it with the model. The total download is about 700 MB. Once ready, click the microphone or press ⌘D again to record. Roost keeps audio in memory.
 
 Type `/` at the start of a message for commands, or `$` in a prompt for skills. Use ↑ and ↓ to move, Tab to insert, Enter to choose, and Escape to dismiss. Suggestions depend on the agent and folder.
 
@@ -40,3 +40,14 @@ The Rust adapters use the installed CLIs over standard input and output. Codex u
 Roost saves chats and project paths in `~/Library/Application Support/org.dstrml.roost/workspace.sqlite3`. Chats without a project get a folder under `chats/` beside the database. Deleting a chat removes its local transcript from the app. Files and the CLI's own session history remain.
 
 Each CLI uses its own sign-in, model provider and access settings. A green dot means the executable was found. The app shows permission requests sent by the CLI. Actions already permitted by the CLI may run without a prompt.
+
+## Releases
+
+For a test build, open **Actions → Release → Run workflow** and select Apple Silicon, Intel, or both. Manual runs upload DMGs and debug symbols without publishing a release.
+
+To publish, match the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Update `src-tauri/Cargo.lock` and add a matching heading such as `## 0.1.0` to the [changelog](.github/release/CHANGELOG.md). Push the matching tag, such as `v0.1.0`. The workflow publishes both DMGs and `SHA256SUMS` on GitHub. Tags like `v0.1.0-beta.1` create prereleases.
+
+Without signing secrets, the workflow uses ad-hoc signing and Gatekeeper may block the app. To distribute a notarized app, configure these GitHub Actions secrets in Roost.
+
+- For signing, set `MACOS_CERTIFICATE` to a base64-encoded Developer ID Application .p12 file and set `MACOS_CERTIFICATE_PASSWORD`. Optionally set `MACOS_SIGNING_IDENTITY` to select a certificate and `MACOS_PROVISIONING_PROFILE` to a base64-encoded profile.
+- For notarization, also set `APPLE_NOTARIZATION_KEY` to the raw contents of the App Store Connect .p8 file, along with `APPLE_NOTARIZATION_KEY_ID`, `APPLE_NOTARIZATION_ISSUER_ID`, and `APPLE_NOTARIZATION_TEAM` (the Apple team ID).

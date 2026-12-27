@@ -167,15 +167,22 @@ impl Asset {
     }
 }
 
+fn bundled_runtime() -> bool {
+    option_env!("ROOST_BUNDLE_ONNX") == Some("1")
+}
+
+fn installed_files() -> impl Iterator<Item = &'static Asset> {
+    WEIGHTS
+        .iter()
+        .chain((!bundled_runtime()).then_some(&LIBRARY))
+}
+
 pub fn available(root: &Path) -> Option<PathBuf> {
     if NEEDS_REPAIR.load(Ordering::Relaxed) {
         return None;
     }
     let dir = root.join(MODEL);
-    let complete = WEIGHTS
-        .iter()
-        .chain([&LIBRARY])
-        .all(|file| file.matches_size(&dir));
+    let complete = installed_files().all(|file| file.matches_size(&dir));
     let conflicting = [
         "encoder.onnx",
         "encoder-model.onnx",
@@ -191,7 +198,8 @@ pub fn install(root: &Path, control: &Control) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(err)?;
     let staging = tempfile::tempdir_in(&dir).map_err(err)?;
     let stage = staging.path();
-    let total = ARCHIVE.size + WEIGHTS.iter().map(|f| f.size).sum::<u64>();
+    let runtime_size = if bundled_runtime() { 0 } else { ARCHIVE.size };
+    let total = runtime_size + WEIGHTS.iter().map(|f| f.size).sum::<u64>();
     let mut done = 0;
     for file in &WEIGHTS {
         if control.cancelled() {
@@ -204,7 +212,7 @@ pub fn install(root: &Path, control: &Control) -> Result<(), String> {
         }
         done += file.size;
     }
-    if LIBRARY.matches_size(&dir) && LIBRARY.verify(&dir).is_ok() {
+    if bundled_runtime() || (LIBRARY.matches_size(&dir) && LIBRARY.verify(&dir).is_ok()) {
         NEEDS_REPAIR.store(false, Ordering::Relaxed);
         return Ok(());
     }
@@ -237,13 +245,22 @@ pub(super) fn load(dir: &Path) -> Result<ParakeetTDT, String> {
     if let Some((_, model)) = CACHE.lock().map_err(err)?.take() {
         return Ok(model);
     }
-    for file in WEIGHTS.iter().chain([&LIBRARY]) {
+    for file in installed_files() {
         file.verify(dir)
             .inspect_err(|_| NEEDS_REPAIR.store(true, Ordering::Relaxed))?;
     }
-    ort::init_from(dir.join(LIBRARY.name))
-        .map_err(err)?
-        .commit();
+    let library = if bundled_runtime() {
+        std::env::current_exe()
+            .map_err(err)?
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("Could not locate Roost's app bundle.")?
+            .join("Frameworks")
+            .join(LIBRARY.name)
+    } else {
+        dir.join(LIBRARY.name)
+    };
+    ort::init_from(library).map_err(err)?.commit();
     ParakeetTDT::from_pretrained(dir, None).map_err(err)
 }
 
@@ -284,7 +301,7 @@ mod tests {
         };
         install(&root, &control).unwrap();
         let dir = available(&root).unwrap();
-        for file in WEIGHTS.iter().chain([&LIBRARY]) {
+        for file in installed_files() {
             file.verify(&dir).unwrap();
         }
     }
@@ -296,7 +313,7 @@ mod tests {
         let dir = root.join(MODEL);
         assert!(available(&root).is_none());
         fs::create_dir_all(&dir).unwrap();
-        for file in WEIGHTS.iter().chain([&LIBRARY]) {
+        for file in installed_files() {
             assert!(available(&root).is_none());
             File::create(dir.join(file.name))
                 .unwrap()

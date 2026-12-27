@@ -209,7 +209,7 @@ export function useDictation(w: Workspace) {
 
   const action = ready
     ? "Dictate (⌘D). Right-click to choose a microphone."
-    : "Set up voice dictation (⌘D). One-time download of 704 MB."
+    : "Set up voice dictation (⌘D). One-time download of about 700 MB."
   const busy = status && status.kind !== "listening"
   return {
     active: !!status,
