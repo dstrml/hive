@@ -1,6 +1,24 @@
 # Releasing Hive
 
+## Publish a release
+
+Add notes under `## Unreleased` in the [changelog](CHANGELOG.md). Commit and push your changes to `main`, then run the release script from a clean checkout.
+
+```sh
+script/release 0.1.1
+```
+
+`bun run release 0.1.1` does the same thing. The script updates the Bun, Tauri and Cargo versions and Cargo lockfile, dates the notes, commits, and tags the release. It pushes the commit and tag together to start GitHub Actions. The initial `0.1.0` release can use the existing version and changelog section if there are no previous release tags.
+
+- Use `--dry-run` to preview the release notes without changing files or Git.
+- Use `--no-push` to create the commit and tag locally and print the command to publish later.
+- Use a version like `0.1.1-beta.1` for a prerelease outside the stable update feed.
+
+GitHub Actions publishes both DMGs, signed update archives, `latest.json`, and `SHA256SUMS`.
+
 For a test build, open **Actions → Release → Run workflow** and select Apple Silicon, Intel, or both. Manual runs upload DMGs and debug symbols without publishing a release.
+
+## Configure signing and distribution
 
 Keep the existing updater signing key pair across app renames. Its filenames can stay the same. If no pair exists yet, generate one from the project root.
 
@@ -14,8 +32,6 @@ Git ignores `keys/`. Back up the private key and password securely outside the p
 In **Settings → Secrets and variables → Actions** on GitHub, use repository secrets and variables. Set the variable `TAURI_SIGNING_PUBLIC_KEY` to the contents of `keys/hive.key.pub`. Set the secret `TAURI_SIGNING_PRIVATE_KEY` to the contents of `keys/hive.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password if you used one. The workflow embeds only the public key in the app.
 
 Hive needs a public release feed. By default, releases go to this repository. To keep the source private, set the variable `HIVE_RELEASE_REPO` to a separate public GitHub repository such as `owner/hive-releases`. Give it an initial commit and set the secret `HIVE_RELEASE_TOKEN` to a fine-grained token with **Contents** read and write access to that repository. This publishes the release notes and binaries there. Choose the destination before distributing the first build.
-
-To publish, match the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. Update `src-tauri/Cargo.lock` and add a matching heading such as `## 0.1.0` to the [changelog](CHANGELOG.md). Push the matching tag, such as `v0.1.0`. The workflow publishes both DMGs, signed update archives, `latest.json`, and `SHA256SUMS`. Tags like `v0.1.0-beta.1` create prereleases outside the stable feed.
 
 Apple signing is separate. Without Apple credentials, the workflow uses ad-hoc signing and Gatekeeper may block the app. To distribute a notarized app, configure these GitHub Actions secrets in Hive.
 
