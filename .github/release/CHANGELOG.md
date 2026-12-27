@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Check for signed app updates at launch or from Settings. Skip a version or update when you're ready.
+## 0.1.0 - 2026-12-28
 
-## 0.1.0
+- Check for signed app updates at launch or from Settings. Skip a version or update when you're ready.
 
 - Chat with Codex, Claude, Antigravity, and OpenCode from one Mac app.
 - Organize chats by project and continue conversations started in the agent CLIs.
