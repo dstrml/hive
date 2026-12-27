@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { Check, LoaderCircle, Mic, Square } from "lucide-react"
 import { desktop, type Workspace } from "./workspace"
+import { macOS } from "./platform"
 import { holdDelay, insertSpeech, levelCount } from "./speech"
 import { Menu } from "./controls"
 
@@ -76,7 +77,7 @@ export function useDictation(w: Workspace) {
   const pressed = useRef<number | null>(null)
 
   useEffect(() => {
-    if (!desktop) return
+    if (!desktop || !macOS) return
     const check = () => {
       if (session.current) return
       invoke<boolean>("dictation_ready")

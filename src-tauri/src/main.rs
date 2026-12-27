@@ -26,6 +26,9 @@ struct Control {
 #[derive(Default)]
 struct Runs(Mutex<HashMap<String, Control>>);
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
 #[tauri::command]
 async fn models(
     app: AppHandle,
@@ -119,10 +122,7 @@ async fn pick_project(app: AppHandle, store: State<'_, Store>) -> Result<Option<
     else {
         return Ok(None);
     };
-    let path = folder
-        .into_path()
-        .map_err(err)?
-        .canonicalize()
+    let path = dunce::canonicalize(folder.into_path().map_err(err)?)
         .map_err(err)?
         .to_string_lossy()
         .into_owned();
@@ -178,7 +178,10 @@ async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn branch(store: State<'_, Store>, project: String) -> Result<Option<String>, String> {
     let directory = store.directory(Some(&project), "")?;
-    let output = tokio::process::Command::new("git")
+    let mut git = tokio::process::Command::new("git");
+    #[cfg(windows)]
+    git.creation_flags(CREATE_NO_WINDOW);
+    let output = git
         .current_dir(directory)
         .args(["symbolic-ref", "--short", "HEAD"])
         .output()

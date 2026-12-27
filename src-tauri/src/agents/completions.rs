@@ -184,7 +184,7 @@ fn skill_directories(agent: Agent, cwd: &Path) -> Vec<PathBuf> {
             break;
         }
     }
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = env::home_dir() {
         dirs.push(home.join(".agents/skills"));
         if agent == Agent::Opencode {
             dirs.push(home.join(".claude/skills"));
@@ -450,7 +450,7 @@ mod tests {
             process::Command,
             sync::mpsc,
         };
-        let mut child = Command::new("/bin/sh").arg("-ec").arg(r#"
+        let mut child = Command::new("sh").arg("-ec").arg(r#"
             read -r init
             echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"delete":{}}}}}'
             read -r open

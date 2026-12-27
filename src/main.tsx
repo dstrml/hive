@@ -3,6 +3,7 @@ import { useEffect } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { FolderOpen, FolderPlus, Paperclip, PanelLeft, SquarePen, X } from "lucide-react"
 import { desktop, useWorkspace } from "./workspace"
+import { macOS, openFolderLabel, shortcut } from "./platform"
 import { Sidebar, Navigation, ChatMenu } from "./Sidebar"
 import { Welcome } from "./Composer"
 import { Conversation } from "./Conversation"
@@ -50,7 +51,7 @@ function App() {
     return () => window.removeEventListener("keydown", key)
   }, [w])
   return (
-    <div className={"app" + (w.sidebar ? "" : " compact") + (desktop ? " native" : " web")}>
+    <div className={"app" + (w.sidebar ? "" : " compact") + (desktop && macOS ? " macos" : " web")}>
       {w.sidebar && <Sidebar w={w} />}
       <main>
         <header data-tauri-drag-region>
@@ -75,21 +76,21 @@ function App() {
               <span className="update-status" role="status">{w.updater.status}</span>
             ) : null}
             {!w.sidebar && (
-              <button className="icon" title="New chat (⌘N)" onClick={() => w.newChat()}>
+              <button className="icon" title={`New chat (${shortcut("N")})`} onClick={() => w.newChat()}>
                 <SquarePen size={17} />
               </button>
             )}
             {w.id || w.project ? (
               <button
                 className="header-button"
-                title="Open working folder in Finder"
+                title="Open working folder"
                 onClick={() => invoke("open_folder", { project: w.project, chat: w.id || "" }).catch(w.error)}
               >
                 <FolderOpen />
-                Open in Finder
+                {openFolderLabel}
               </button>
             ) : (
-              <button className="header-button" onClick={w.addProject} title="Choose a trusted folder (⌘O)">
+              <button className="header-button" onClick={w.addProject} title={`Choose a trusted folder (${shortcut("O")})`}>
                 <FolderPlus />
                 Open project
               </button>

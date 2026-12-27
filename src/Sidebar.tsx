@@ -27,6 +27,7 @@ import {
 } from "lucide-react"
 import { agents, agentIds, fileName, desktop, type Chat, type Workspace } from "./workspace"
 import { Logo, Menu } from "./controls"
+import { macOS, openFolderLabel, shortcut } from "./platform"
 import hiveIcon from "../src-tauri/icons/64x64.png"
 
 function age(timestamp: number) {
@@ -41,14 +42,14 @@ function age(timestamp: number) {
 export function Navigation({ w }: { w: Workspace }) {
   return (
     <div className="navigation" data-tauri-drag-region>
-      {!desktop && <img src={hiveIcon} alt="Hive" width={28} height={28} draggable={false} />}
-      <button className="icon toggle" title="Toggle sidebar (⌘B)" onClick={() => w.setSidebar(!w.sidebar)}>
+      {(!desktop || !macOS) && <img src={hiveIcon} alt="Hive" width={28} height={28} draggable={false} />}
+      <button className="icon toggle" title={`Toggle sidebar (${shortcut("B")})`} onClick={() => w.setSidebar(!w.sidebar)}>
         <PanelLeft />
       </button>
-      <button className="icon" title="Back (⌘[)" disabled={!w.back} onClick={() => w.move(-1)}>
+      <button className="icon" title={`Back (${shortcut("[")})`} disabled={!w.back} onClick={() => w.move(-1)}>
         <ChevronLeft />
       </button>
-      <button className="icon" title="Forward (⌘])" disabled={!w.forward} onClick={() => w.move(1)}>
+      <button className="icon" title={`Forward (${shortcut("]")})`} disabled={!w.forward} onClick={() => w.move(1)}>
         <ChevronRight />
       </button>
     </div>
@@ -175,7 +176,7 @@ function Project({ w, path }: { w: Workspace; path: string }) {
             ))}
             <button onClick={() => invoke("open_folder", { project: path, chat: "" }).catch(w.error)}>
               <FolderOpen />
-              Open in Finder
+              {openFolderLabel}
             </button>
             <button
               disabled={hasSavedChats}
@@ -224,11 +225,11 @@ export function Sidebar({ w }: { w: Workspace }) {
           onClick={() => w.newChat(null)}
         >
           <SquarePen />
-          New chat<kbd>⌘N</kbd>
+          New chat<kbd>{shortcut("N")}</kbd>
         </button>
         <button className="side-row primary-row" onClick={() => w.setPanel({ type: "search" })}>
           <Search />
-          Search<kbd>⌘K</kbd>
+          Search<kbd>{shortcut("K")}</kbd>
         </button>
       </nav>
       <div className="side-scroll">
@@ -271,7 +272,7 @@ export function Sidebar({ w }: { w: Workspace }) {
         <Section
           title="Projects"
           action={
-            <button className="icon" title="Add project (⌘O)" onClick={w.addProject}>
+            <button className="icon" title={`Add project (${shortcut("O")})`} onClick={w.addProject}>
               <FolderPlus />
             </button>
           }
@@ -295,7 +296,7 @@ export function Sidebar({ w }: { w: Workspace }) {
       <footer>
         <button className="side-row" onClick={() => w.setPanel({ type: "settings" })}>
           <Settings />
-          Settings<kbd>⌘,</kbd>
+          Settings<kbd>{shortcut(",")}</kbd>
         </button>
       </footer>
     </aside>

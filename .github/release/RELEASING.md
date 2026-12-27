@@ -14,9 +14,9 @@ script/release 0.1.1
 - Use `--no-push` to create the commit and tag locally and print the command to publish later.
 - Use a version like `0.1.1-beta.1` for a prerelease outside the stable update feed.
 
-GitHub Actions publishes both DMGs, signed update archives, `latest.json`, and `SHA256SUMS`.
+Each tag builds a Windows x64 installer, Linux x64 and ARM64 packages (AppImage and Debian), and macOS Apple Silicon and Intel DMGs. GitHub Actions verifies the signatures of all seven update packages before publishing the downloads, `latest.json`, and `SHA256SUMS`.
 
-For a test build, open **Actions → Release → Run workflow** and select Apple Silicon, Intel, or both. Manual runs upload DMGs and debug symbols without publishing a release.
+For a test build, open **Actions → Release → Run workflow** and select any combination of the five targets. Manual runs upload the installers and any Mac debug symbols without publishing a release.
 
 ## Configure signing and distribution
 

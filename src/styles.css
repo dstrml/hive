@@ -103,7 +103,7 @@ aside {
 }
 .navigation, header { height: 56px; display: flex; align-items: center; flex: none; }
 .navigation { padding: 0 13px; }
-.native .navigation { padding-left: 92px; }
+.macos .navigation { padding-left: 92px; }
 .navigation .toggle { margin-right: auto; }
 .navigation .icon { width: 27px; }
 .navigation .icon:disabled { opacity: .38; }
@@ -639,7 +639,7 @@ dialog.search { width: min(570px, 90vw); margin-top: 16vh; }
   .suggestions { flex-wrap: wrap; }
   .branch { display: none; }
   .context-row { margin-left: 0; margin-right: 0; }
-  .native:not(.compact) header { padding-left: 94px; }
+  .macos:not(.compact) header { padding-left: 94px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

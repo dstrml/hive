@@ -22,8 +22,8 @@ export function imageSource(source: string, turn: string) {
     if (/^file:\/\//i.test(path)) {
       const file = new URL(path)
       if (file.hostname) return ""
-      path = file.pathname
-    } else if (/^[a-z][a-z\d+.-]*:/i.test(path)) {
+      path = file.pathname.replace(/^\/([a-z]:\/)/i, "$1")
+    } else if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) {
       return ""
     }
     return localImageSource(decodeURIComponent(path), turn)

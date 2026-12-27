@@ -80,7 +80,7 @@ function Settings({ w }: { w: Workspace }) {
         ))}
       </div>
       <p>Each agent uses its own CLI sign-in and permissions. Only open project folders you trust.</p>
-      <p>Chats are saved on this Mac. Messages and file references go to the agent you choose.</p>
+      <p>Chats are saved on this computer. Messages and file references go to the agent you choose.</p>
     </>
   )
 }

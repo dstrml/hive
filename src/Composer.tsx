@@ -25,6 +25,7 @@ import { useCompletions } from "./CommandMenu"
 import { PromptInput } from "./PromptInput"
 import { useDictation } from "./Dictation"
 import hiveIcon from "../src-tauri/icons/128x128@2x.png"
+import { shortcut } from "./platform"
 
 function ProjectPicker({ w }: { w: Workspace }) {
   const name = w.project ? fileName(w.project) : "No project"
@@ -67,7 +68,7 @@ function ProjectPicker({ w }: { w: Workspace }) {
       <hr />
       <button onClick={w.addProject}>
         <FolderPlus />
-        Add project<kbd>⌘O</kbd>
+        Add project<kbd>{shortcut("O")}</kbd>
       </button>
     </Menu>
   )

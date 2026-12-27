@@ -43,7 +43,7 @@ fn timestamp(value: &Value) -> i64 {
 
 fn same_directory(path: &str, cwd: &Path) -> bool {
     let path = Path::new(path);
-    path.is_absolute() && (path == cwd || path.canonicalize().is_ok_and(|p| p == cwd))
+    path.is_absolute() && (path == cwd || dunce::canonicalize(path).is_ok_and(|p| p == cwd))
 }
 
 fn summary(row: &Value, cwd: &Path, codex: bool) -> Option<Summary> {
@@ -345,7 +345,8 @@ mod tests {
 
     #[tokio::test]
     async fn acp_discovery_paginates_and_loads_only_the_requested_session() {
-        let mut child = Command::new("/bin/sh").arg("-ec").arg(r#"
+        let project = if cfg!(windows) { "C:/demo" } else { "/demo" };
+        let mut child = Command::new("sh").arg("-ec").arg(r#"
             read -r init
             echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"list":{}}}}}'
             read -r first
@@ -362,9 +363,9 @@ mod tests {
             echo '{"method":"session/update","params":{"sessionId":"b","update":{"sessionUpdate":"user_message_chunk","content":{"text":"Question"}}}}'
             echo '{"method":"session/update","params":{"sessionId":"b","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Reply"}}}}'
             echo '{"id":2,"result":{}}'
-        "#).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        "#.replace("/demo", project)).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
         let mut session = Session {
-            cwd: "/demo".into(),
+            cwd: project.into(),
             remote_id: None,
         };
         let mut output = Output {
@@ -394,15 +395,16 @@ mod tests {
 
     #[test]
     fn list_filters_projects_and_child_threads() {
-        let cwd = Path::new("/demo");
-        let row = json!({"id":"id-1","cwd":"/demo","preview":"Question\nmore","updatedAt":123});
+        let project = tempfile::tempdir().unwrap();
+        let cwd = project.path();
+        let row = json!({"id":"id-1","cwd":cwd,"preview":"Question\nmore","updatedAt":123});
         let listed = summary(&row, cwd, true).unwrap();
         assert_eq!(listed.title, "Question");
         assert!(summary(&row, Path::new("/other"), true).is_none());
         let mut child = row;
         child["parentThreadId"] = json!("parent");
         assert!(summary(&child, cwd, true).is_none());
-        let acp = json!({"sessionId":"session","title":"Demo","updatedAt":"2026-01-01T00:00:00.123Z","cwd":"/demo"});
+        let acp = json!({"sessionId":"session","title":"Demo","updatedAt":"2026-01-01T00:00:00.123Z","cwd":cwd});
         assert_eq!(summary(&acp, cwd, false).unwrap().updated, 1767225600);
     }
 

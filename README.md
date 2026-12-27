@@ -1,15 +1,16 @@
 # Hive
 
-Hive is a macOS app for chatting with Codex, Claude Code, Antigravity, and OpenCode. Organize chats by project, run agents side by side, and continue conversations you started in Terminal.
+Hive is a desktop app for chatting with Codex, Claude Code, Antigravity, and OpenCode. Organize chats by project, run agents side by side, and continue conversations you started in your terminal.
 
 ## Get started
 
-Hive requires macOS 13 or later. Install at least one supported agent’s command-line tool and sign in from Terminal. Hive uses each agent’s existing account, models, and permissions.
+Install at least one supported agent’s command-line tool and sign in from your terminal. Hive uses each agent’s existing account, models, and permissions. Choose the download for your computer from the latest Hive release.
 
-1. Download `Hive-aarch64.dmg` for Apple Silicon or `Hive-x86_64.dmg` for Intel from the latest Hive release.
-2. Open the disk image and drag Hive into Applications.
-3. Open Hive and choose an agent in the sidebar. A green dot means Hive found the command-line tool.
-4. Press ⌘O to open a trusted project folder, then ⌘N to start a chat.
+- **Windows x64** · Run `Hive-windows-x86_64-setup.exe`.
+- **Linux** · Choose `x86_64` for x64 or `aarch64` for ARM64. Install the `.deb` on Debian or Ubuntu, or make the `.AppImage` executable and run it.
+- **macOS 13 or later** · Open `Hive-aarch64.dmg` for Apple Silicon or `Hive-x86_64.dmg` for Intel. Drag Hive into Applications.
+
+Open Hive and choose an agent in the sidebar. A green dot means Hive found the command-line tool. Press Ctrl+O to open a trusted project folder, then Ctrl+N to start a chat. On Mac, use ⌘ instead of Ctrl.
 
 If an agent is missing, open **Settings → Local agents → Refresh**. For a custom installation, see [Agent connections](#agent-connections).
 
@@ -17,7 +18,7 @@ If an agent is missing, open **Settings → Local agents → Refresh**. For a cu
 
 Each chat keeps its original agent, working folder, and session ID. Choosing another agent starts a new chat. You can run several chats at once. Agents working in the same folder can see and change the same files.
 
-Projects start collapsed. The first time you expand a folder, Hive looks for existing agent chats there. A history icon marks discovered chats. Use **Refresh chats** to check again or ⌘K to search by title.
+Projects start collapsed. The first time you expand a folder, Hive looks for existing agent chats there. A history icon marks discovered chats. Use **Refresh chats** to check again or Ctrl+K (⌘K on Mac) to search by title.
 
 Opening a discovered chat saves a copy of its visible messages in Hive. Follow-ups use the original agent session. Messages added in another app after import won’t appear in the saved copy.
 
@@ -45,7 +46,11 @@ Hive checks for updates when it opens. Choose **Update**, **Skip This Version**,
 
 ## Local data and privacy
 
-Hive stores chats and project paths in `~/Library/Application Support/org.dstrml.hive/workspace.sqlite3`. Chats without a project use a folder under `chats/` beside the database. Speech models live under `dictation/models/`.
+Hive stores chats and project paths in `workspace.sqlite3` in its local data folder. Chats without a project use a folder under `chats/` beside the database. Speech models live under `dictation/models/`.
+
+- Windows uses `%LOCALAPPDATA%\org.dstrml.hive`.
+- Linux uses `$XDG_DATA_HOME/org.dstrml.hive`, normally `~/.local/share/org.dstrml.hive`.
+- macOS uses `~/Library/Application Support/org.dstrml.hive`.
 
 **Hide from Hive** and **Delete chat** leave the agent’s own history and project files intact. Deleting a chat removes its local transcript from Hive.
 
@@ -53,7 +58,7 @@ Local image previews support files up to 32 MiB in the working folder or attache
 
 ## Development
 
-Hive uses Tauri, Rust, React, and TypeScript. Install Bun, Rust, and the Xcode command line tools. Run these commands from the project root.
+Hive uses Tauri, Rust, React, and TypeScript. Install Bun, Rust, and the [Tauri prerequisites for your platform](https://v2.tauri.app/start/prerequisites/). Run these commands from the project root.
 
 ```sh
 bun install
@@ -64,7 +69,7 @@ Development builds only check for updates on request and never install them.
 
 Run `bun run test` for the frontend and Rust tests. The tests use simulated agent processes and temporary databases.
 
-Build a local app with `bun run tauri build --bundles app`. The output is `src-tauri/target/release/bundle/macos/Hive.app`.
+Build the packages for your platform with `bun run tauri build`. The output is in `src-tauri/target/release/bundle/`.
 
 ### Agent connections
 

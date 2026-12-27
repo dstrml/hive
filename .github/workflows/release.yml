@@ -14,6 +14,18 @@ on:
         description: macOS (Intel)
         type: boolean
         default: true
+      linux_x86_64:
+        description: Linux (x64)
+        type: boolean
+        default: true
+      linux_aarch64:
+        description: Linux (ARM64)
+        type: boolean
+        default: true
+      windows_x86_64:
+        description: Windows (x64)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -30,7 +42,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
-      architectures: ${{ steps.prepare.outputs.architectures }}
+      builds: ${{ steps.prepare.outputs.builds }}
     steps:
       - name: Check updater configuration
         if: github.event_name == 'push'
@@ -56,8 +68,7 @@ jobs:
       - name: Select builds and validate release notes
         id: prepare
         env:
-          BUILD_ARM: ${{ inputs.macos_aarch64 }}
-          BUILD_INTEL: ${{ inputs.macos_x86_64 }}
+          BUILD_INPUTS: ${{ toJSON(inputs) }}
         run: bun .github/release/prepare.ts
       - name: Save release notes
         if: github.event_name == 'push'
@@ -67,16 +78,21 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
-  bundle_mac:
+  bundle:
+    name: Build ${{ matrix.os }} (${{ matrix.arch }})
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.prepare.outputs.architectures) }}
-    runs-on: macos-15
+        include: ${{ fromJSON(needs.prepare.outputs.builds) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
     env:
-      TARGET: ${{ matrix.arch }}-apple-darwin
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,25 +100,37 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential pkg-config file patchelf libfuse2t64 \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - name: Install build dependencies
         run: |
           rustup toolchain install stable --profile minimal --target "$TARGET"
           rustup default stable
           bun install --frozen-lockfile
-      - name: Test on the native runner
-        if: strategy.job-index == 0
-        run: bun run test --locked
+      - name: Run tests
+        if: runner.os != 'macOS' || matrix.arch == 'aarch64' || (github.event_name == 'workflow_dispatch' && !inputs.macos_aarch64)
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then export PATH="$PATH:/usr/bin"; fi
+          bun run test --locked
       - name: Build Hive
         env:
-          HIVE_BUNDLE_ONNX: ${{ matrix.arch == 'aarch64' && secrets.APPLE_NOTARIZATION_KEY != '' && '1' || '0' }}
-          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
-          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+          HIVE_BUNDLE_ONNX: ${{ matrix.os == 'macos' && matrix.arch == 'aarch64' && secrets.APPLE_NOTARIZATION_KEY != '' && '1' || '0' }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          config=$(jq -cn --arg key "$TAURI_SIGNING_PUBLIC_KEY" \
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+            export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
+          fi
+          jq -n --arg key "$TAURI_SIGNING_PUBLIC_KEY" \
             --arg url "https://github.com/$RELEASE_REPO/releases/latest/download/latest.json" \
-            '{plugins:{updater:{pubkey:$key,endpoints:[$url]}}}')
-          bun run tauri build --ci --config "$config" --bundles app --no-sign --target "$TARGET" -- --locked
+            '{plugins:{updater:{pubkey:$key,endpoints:[$url]}}}' > release-config.json
+          bun run tauri build --ci --config release-config.json --bundles "${{ matrix.bundles }}" --no-sign --target "$TARGET" -- --locked
       - name: Package and sign disk image
+        if: runner.os == 'macOS'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -112,25 +140,43 @@ jobs:
           APPLE_NOTARIZATION_KEY_ID: ${{ secrets.APPLE_NOTARIZATION_KEY_ID }}
           APPLE_NOTARIZATION_ISSUER_ID: ${{ secrets.APPLE_NOTARIZATION_ISSUER_ID }}
           APPLE_NOTARIZATION_TEAM: ${{ secrets.APPLE_NOTARIZATION_TEAM }}
-        run: bash .github/release/bundle-mac.sh "${{ matrix.arch }}"
-      - name: Sign the update
+        run: bash .github/release/bundle-mac.sh "$ARCH"
+      - name: Collect Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          bundle="src-tauri/target/$TARGET/release/bundle"
+          mkdir -p artifacts
+          cp "$bundle"/deb/*.deb "artifacts/Hive-linux-$ARCH.deb"
+          cp "$bundle"/appimage/*.AppImage "artifacts/Hive-linux-$ARCH.AppImage"
+      - name: Collect Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p artifacts
+          cp "src-tauri/target/$TARGET/release/bundle/nsis/"*-setup.exe "artifacts/Hive-windows-$ARCH-setup.exe"
+      - name: Sign updates
         if: github.event_name == 'push'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          bun run tauri signer sign --app-version "${GITHUB_REF_NAME#v}" \
-            --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "artifacts/Hive-${{ matrix.arch }}.app.tar.gz"
+          shopt -s nullglob
+          updates=(artifacts/*.{app.tar.gz,deb,AppImage,exe})
+          (( ${#updates[@]} > 0 ))
+          for file in "${updates[@]}"; do
+            bun run tauri signer sign --app-version "${GITHUB_REF_NAME#v}" \
+              --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$file"
+          done
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: hive-release-${{ matrix.arch }}
+          name: hive-release-${{ matrix.os }}-${{ matrix.arch }}
           path: |
-            artifacts/Hive-${{ matrix.arch }}.dmg
-            artifacts/Hive-${{ matrix.arch }}.app.tar.gz*
+            artifacts/*
+            !artifacts/*.dSYM.zip
           if-no-files-found: error
           compression-level: 0
       - name: Save debug symbols
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hive-symbols-${{ matrix.arch }}
@@ -139,7 +185,7 @@ jobs:
           compression-level: 0
 
   release:
-    needs: bundle_mac
+    needs: bundle
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -156,13 +202,20 @@ jobs:
           printf '%s' "$TAURI_SIGNING_PUBLIC_KEY" | base64 --decode > hive.pub
           base="https://github.com/$RELEASE_REPO/releases/download/$GITHUB_REF_NAME"
           platforms='{}'
-          for arch in aarch64 x86_64; do
-            file="Hive-$arch.app.tar.gz"
+          add_update() {
+            local key="$1" file="$2"
             base64 --decode < "$file.sig" > "$file.minisig"
             minisign -Vm "$file" -p hive.pub
-            platforms=$(jq --arg key "darwin-$arch" --arg url "$base/$file" --rawfile sig "$file.sig" \
+            platforms=$(jq --arg key "$key" --arg url "$base/$file" --rawfile sig "$file.sig" \
               '. + {($key): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<<"$platforms")
+          }
+          for arch in aarch64 x86_64; do
+            test -s "Hive-$arch.dmg"
+            add_update "darwin-$arch" "Hive-$arch.app.tar.gz"
+            add_update "linux-$arch-deb" "Hive-linux-$arch.deb"
+            add_update "linux-$arch-appimage" "Hive-linux-$arch.AppImage"
           done
+          add_update windows-x86_64 Hive-windows-x86_64-setup.exe
           jq -n --arg version "${GITHUB_REF_NAME#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson platforms "$platforms" '{version:$version, pub_date:$date, platforms:$platforms}' > latest.json
       - name: Publish GitHub release
@@ -170,7 +223,7 @@ jobs:
           GH_REPO: ${{ env.RELEASE_REPO }}
           GH_TOKEN: ${{ env.RELEASE_REPO == github.repository && github.token || secrets.HIVE_RELEASE_TOKEN }}
         run: |
-          files=(Hive-aarch64.dmg Hive-x86_64.dmg Hive-aarch64.app.tar.gz Hive-x86_64.app.tar.gz latest.json)
+          files=(Hive-*.dmg Hive-*.app.tar.gz Hive-*.deb Hive-*.AppImage Hive-*.exe latest.json)
           sha256sum "${files[@]}" > SHA256SUMS
           flags=()
           if [[ "$GH_REPO" == "$GITHUB_REPOSITORY" ]]; then flags+=(--verify-tag); fi

@@ -1,11 +1,9 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
+import { selectBuilds } from "./targets"
 
-const { GITHUB_EVENT_NAME, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT, BUILD_ARM, BUILD_INTEL } = Bun.env
+const { GITHUB_EVENT_NAME, GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_OUTPUT } = Bun.env
 const tagged = GITHUB_EVENT_NAME === "push"
-const architectures = []
-if (tagged || BUILD_ARM === "true") architectures.push("aarch64")
-if (tagged || BUILD_INTEL === "true") architectures.push("x86_64")
-if (!architectures.length) throw new Error("Select at least one Mac architecture.")
+const builds = selectBuilds(tagged, JSON.parse(Bun.env.BUILD_INPUTS || "{}"))
 
 if (tagged) {
   const tag = GITHUB_REF_NAME ?? ""
@@ -38,4 +36,4 @@ if (tagged) {
 }
 
 if (!GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT.")
-appendFileSync(GITHUB_OUTPUT, `architectures=${JSON.stringify(architectures)}\n`)
+appendFileSync(GITHUB_OUTPUT, `builds=${JSON.stringify(builds)}\n`)

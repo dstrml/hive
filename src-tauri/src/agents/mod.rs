@@ -73,9 +73,8 @@ impl Agent {
             return Some(PathBuf::from(path)).filter(|p| executable(p));
         }
         search_dirs()
-            .into_iter()
-            .map(|dir| dir.join(binary))
-            .find(|p| executable(p))
+            .iter()
+            .find_map(|dir| find_binary(dir, binary))
     }
 
     fn command(self, cwd: &Path) -> Result<Command, String> {
@@ -91,6 +90,8 @@ impl Agent {
             .into_iter()
             .chain(search_dirs());
         let mut cmd = Command::new(&path);
+        #[cfg(windows)]
+        cmd.creation_flags(crate::CREATE_NO_WINDOW);
         cmd.current_dir(cwd)
             .env("PATH", env::join_paths(dirs).map_err(err)?)
             .env_remove("CLAUDECODE")
@@ -99,11 +100,22 @@ impl Agent {
     }
 }
 
+fn find_binary(dir: &Path, binary: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let extensions = ["exe", "cmd", "bat", "com"];
+    #[cfg(not(windows))]
+    let extensions = [""];
+    extensions
+        .iter()
+        .map(|ext| dir.join(binary).with_extension(ext))
+        .find(|path| executable(path))
+}
+
 fn search_dirs() -> Vec<PathBuf> {
     let mut paths: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .filter(|p| p.is_absolute())
         .collect();
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = env::home_dir() {
         for dir in [
             ".local/bin",
             ".bun/bin",
@@ -115,31 +127,32 @@ fn search_dirs() -> Vec<PathBuf> {
             paths.push(home.join(dir));
         }
     }
-    paths.extend(
-        [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/usr/bin",
-            "/bin",
-            "/Applications/Codex.app/Contents/Resources",
-        ]
-        .map(PathBuf::from),
-    );
+    #[cfg(windows)]
+    if let Some(appdata) = env::var_os("APPDATA") {
+        paths.push(PathBuf::from(appdata).join("npm"));
+    }
+    #[cfg(target_os = "macos")]
+    paths.push("/opt/homebrew/bin".into());
+    #[cfg(unix)]
+    paths.extend(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    #[cfg(target_os = "macos")]
+    paths.push("/Applications/Codex.app/Contents/Resources".into());
     paths
 }
 
 fn executable(path: &Path) -> bool {
-    if !path.is_absolute() || !path.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        path.is_absolute()
+            && path
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
-    true
+    {
+        path.is_absolute() && path.is_file()
+    }
 }
 
 #[derive(Deserialize)]

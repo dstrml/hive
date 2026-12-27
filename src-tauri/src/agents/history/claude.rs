@@ -15,7 +15,7 @@ fn project_dir(cwd: &Path) -> Result<PathBuf, String> {
     let config = env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))
+        .or_else(|| env::home_dir().map(|home| home.join(".claude")))
         .ok_or("Claude's configuration directory is unavailable.")?;
     let slug: String = cwd
         .to_string_lossy()

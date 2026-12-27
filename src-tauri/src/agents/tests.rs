@@ -2,6 +2,19 @@ use super::*;
 use crate::store::{Badge, BadgeKind, Store, Turn};
 use uuid::Uuid;
 
+#[cfg(windows)]
+#[test]
+fn windows_prefers_native_binaries_and_skips_unix_shims() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    std::fs::write(dir.join("codex"), "").unwrap();
+    assert!(find_binary(dir, "codex").is_none());
+    std::fs::write(dir.join("codex.cmd"), "").unwrap();
+    assert_eq!(find_binary(dir, "codex"), Some(dir.join("codex.cmd")));
+    std::fs::write(dir.join("codex.exe"), "").unwrap();
+    assert_eq!(find_binary(dir, "codex"), Some(dir.join("codex.exe")));
+}
+
 fn request(agent: Agent) -> Request {
     Request {
         chat: Uuid::new_v4().to_string(),
@@ -18,7 +31,7 @@ fn request(agent: Agent) -> Request {
 }
 
 async fn exchange(req: Request, script: &str, resume: Option<&str>, allow: bool) {
-    let mut cmd = Command::new("/bin/sh");
+    let mut cmd = Command::new("sh");
     cmd.arg("-ec").arg(script);
     let mut session = Session {
         cwd: env::temp_dir(),
@@ -83,7 +96,7 @@ async fn codex_handles_early_delta_and_permission_denial() {
 
 #[tokio::test]
 async fn codex_search_updates_match_the_original_rows_in_the_stream_and_history() {
-    let mut cmd = Command::new("/bin/sh");
+    let mut cmd = Command::new("sh");
     cmd.arg("-ec").arg(r#"
         read -r init
         echo '{"id":1,"result":{}}'
@@ -184,7 +197,7 @@ async fn acp_resumes_without_replaying_history_and_approves_once() {
 
 #[tokio::test]
 async fn stop_cancels_a_waiting_turn() {
-    let mut cmd = Command::new("/bin/sh");
+    let mut cmd = Command::new("sh");
     cmd.arg("-ec").arg(r#"
         read -r init
         echo '{"id":1,"result":{}}'

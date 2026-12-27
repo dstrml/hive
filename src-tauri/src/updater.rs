@@ -5,7 +5,13 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::{Mutex, oneshot};
 
-static INSTALLED: Mutex<Option<String>> = Mutex::const_new(None);
+struct ReadyUpdate {
+    version: String,
+    #[cfg(windows)]
+    installer: (Update, Vec<u8>),
+}
+
+static READY: Mutex<Option<ReadyUpdate>> = Mutex::const_new(None);
 const UPDATE: &str = "Update";
 const SKIP: &str = "Skip This Version";
 
@@ -45,11 +51,11 @@ pub async fn check_for_updates(
     if !can_install && !manual {
         return Ok(None);
     }
-    let mut installed = INSTALLED
+    let mut ready = READY
         .try_lock()
         .map_err(|_| "Already checking for updates.")?;
-    if installed.is_some() {
-        return Ok(installed.clone());
+    if let Some(pending) = ready.as_ref() {
+        return Ok(Some(pending.version.clone()));
     }
     let updater = app
         .updater_builder()
@@ -102,33 +108,38 @@ pub async fn check_for_updates(
     let _ = progress.send("Downloading update…".into());
     let mut downloaded = 0;
     let mut last = 0;
+    let on_chunk = |chunk: usize, total: Option<u64>| {
+        downloaded += chunk as u64;
+        if let Some(size) = total.filter(|size| *size > 0) {
+            let percent = downloaded * 100 / size;
+            if percent != last {
+                last = percent;
+                let _ = progress.send(format!("Downloading update… {percent}%"));
+            }
+        }
+    };
+    let version = update.version.clone();
+    #[cfg(windows)]
+    let bytes = update.download(on_chunk, || {}).await.map_err(err)?;
+    #[cfg(not(windows))]
     update
-        .download_and_install(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                if let Some(size) = total.filter(|size| *size > 0) {
-                    let percent = downloaded * 100 / size;
-                    if percent != last {
-                        last = percent;
-                        let _ = progress.send(format!("Downloading update… {percent}%"));
-                    }
-                }
-            },
-            || {
-                let _ = progress.send("Installing update…".into());
-            },
-        )
+        .download_and_install(on_chunk, || {
+            let _ = progress.send("Installing update…".into());
+        })
         .await
         .map_err(|e| format!("Could not install the update. {e}"))?;
-    *installed = Some(update.version);
-    Ok(installed.clone())
+    *ready = Some(ReadyUpdate {
+        version: version.clone(),
+        #[cfg(windows)]
+        installer: (update, bytes),
+    });
+    Ok(Some(version))
 }
 
 #[tauri::command]
 pub async fn restart_after_update(app: AppHandle) -> Result<(), String> {
-    if INSTALLED.lock().await.is_none() {
-        return Err("No update is installed.".into());
-    }
+    let ready = READY.lock().await;
+    let _pending = ready.as_ref().ok_or("No update is ready.")?;
     if !app.state::<Runs>().0.lock().map_err(err)?.is_empty() {
         return Err("Wait for all agents to finish before restarting.".into());
     }
@@ -136,6 +147,13 @@ pub async fn restart_after_update(app: AppHandle) -> Result<(), String> {
     if crate::dictation::active() {
         return Err("Finish dictation before restarting.".into());
     }
+    #[cfg(windows)]
+    {
+        // Starting the Windows installer exits Hive immediately.
+        let (update, bytes) = &_pending.installer;
+        update.install(bytes).map_err(err)?;
+    }
+    #[cfg(not(windows))]
     app.request_restart();
     Ok(())
 }
