@@ -78,7 +78,7 @@ mod tests {
             files: vec![attached.to_string_lossy().into()],
             model: "".into(),
             effort: "".into(),
-            plan: false,
+            permission: Default::default(),
         };
         store.begin(&req).unwrap();
         let load = |path: &str| {

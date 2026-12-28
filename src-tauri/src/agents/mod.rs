@@ -155,6 +155,18 @@ fn executable(path: &Path) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    #[default]
+    Default,
+    Plan,
+    AcceptEdits,
+    Auto,
+    DontAsk,
+    BypassPermissions,
+}
+
 #[derive(Deserialize)]
 pub struct Request {
     pub chat: String,
@@ -168,7 +180,7 @@ pub struct Request {
     pub files: Vec<String>,
     pub model: String,
     pub effort: String,
-    pub plan: bool,
+    pub permission: Permission,
 }
 
 impl Request {

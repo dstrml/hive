@@ -62,9 +62,16 @@ export type Panel =
   | { type: "settings" | "search" }
   | { type: "rename" | "delete"; chat: Chat }
   | { type: "remove"; path: string }
-type AgentOptions = { model: string; modelName?: string; effort: string; plan: boolean }
+export type Permission = "default" | "plan" | "acceptEdits" | "auto" | "dontAsk" | "bypassPermissions"
+type AgentOptions = {
+  model: string
+  modelName?: string
+  effort: string
+  permission?: Exclude<Permission, "bypassPermissions">
+  plan?: boolean
+}
 export type Theme = "system" | "light" | "dark"
-const emptyOptions: AgentOptions = { model: "", effort: "", plan: false }
+const emptyOptions: AgentOptions = { model: "", effort: "" }
 const initialAgent = (localStorage.getItem("agent") || "codex") as Agent
 
 function useStored<T>(key: string, initial: T) {
@@ -87,6 +94,7 @@ export function useWorkspace() {
   const [theme, setTheme] = useStored<Theme>("theme", "system")
   const [sidebar, setSidebar] = useStored("sidebar", true)
   const [options, setOptions] = useStored<Partial<Record<Agent, AgentOptions>>>("options", {})
+  const [bypassPage, setBypassPage] = useState<Page | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [threads, setThreads] = useState<Record<string, Turn[]>>({})
   const [historyFailure, setHistoryFailure] = useState<{ chat: string; message: string } | null>(null)
@@ -112,6 +120,9 @@ export function useWorkspace() {
       : undefined
   const loaded = !!turns
   const config = options[agent] ?? emptyOptions
+  const permission: Permission = page === bypassPage
+    ? "bypassPermissions"
+    : config.permission ?? (config.plan ? "plan" : "default")
   const input = useRef<EditorView | null>(null)
   const active = useRef(new Set<string>())
   const current = useRef(id)
@@ -286,8 +297,17 @@ export function useWorkspace() {
   function configure(patch: Partial<AgentOptions>) {
     setOptions((prev) => ({ ...prev, [agent]: { ...config, ...patch } }))
   }
+  function setPermission(mode: Permission) {
+    if (mode === "bypassPermissions") {
+      if (agent === "claude") setBypassPage(page)
+      return
+    }
+    setBypassPage(null)
+    configure({ permission: mode, plan: undefined })
+  }
   function visit(next: Page, replace = false) {
     setPanel(null)
+    setBypassPage(null)
     setTimeline((old) => {
       const pages = old.pages.slice(0, old.index + (replace ? 0 : 1))
       return { pages: [...pages, next], index: pages.length }
@@ -317,6 +337,7 @@ export function useWorkspace() {
     }
   }
   function move(offset: number) {
+    setBypassPage(null)
     setTimeline((old) => ({ ...old, index: Math.max(0, Math.min(old.index + offset, old.pages.length - 1)) }))
   }
   function requireDesktop() {
@@ -410,6 +431,7 @@ export function useWorkspace() {
       }
       setLibrary((old) => ({ ...old, chats: [preview, ...old.chats] }))
       visit(preview, true)
+      if (page === bypassPage) setBypassPage(preview)
     }
     function updateTurn(change: (t: Turn) => Turn) {
       setThreads((old) => {
@@ -432,9 +454,9 @@ export function useWorkspace() {
       }
     }
     try {
-      const { model, effort, plan } = config
+      const { model, effort } = config
       const final = await invoke<Turn>("send", {
-        request: { chat: chatId, turn: turnId, replaces, project, agent, prompt, badges, files, model, effort, plan },
+        request: { chat: chatId, turn: turnId, replaces, project, agent, prompt, badges, files, model, effort, permission },
         events,
       })
       updateTurn(() => final)
@@ -506,6 +528,8 @@ export function useWorkspace() {
     dragging,
     config,
     configure,
+    permission,
+    setPermission,
     turns,
     runs,
     running,

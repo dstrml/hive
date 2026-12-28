@@ -27,7 +27,34 @@ fn request(agent: Agent) -> Request {
         files: vec!["/tmp/a b".into()],
         model: "".into(),
         effort: "".into(),
-        plan: false,
+        permission: Permission::Default,
+    }
+}
+
+#[test]
+fn claude_passes_the_selected_permission_mode_on_start_and_resume() {
+    for mode in [
+        "default",
+        "plan",
+        "acceptEdits",
+        "auto",
+        "dontAsk",
+        "bypassPermissions",
+    ] {
+        let mut req = request(Agent::Claude);
+        req.permission = serde_json::from_value(json!(mode)).unwrap();
+        for remote_id in [None, Some("saved".to_owned())] {
+            let session = Session {
+                cwd: env::temp_dir(),
+                remote_id,
+                context: String::new(),
+            };
+            let mut cmd = Command::new("claude");
+            claude::configure(&mut cmd, &req, &session);
+            let mut args = cmd.as_std().get_args();
+            assert!(args.any(|arg| arg == "--permission-mode"));
+            assert_eq!(args.next().unwrap(), mode);
+        }
     }
 }
 

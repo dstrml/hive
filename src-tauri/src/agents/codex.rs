@@ -1,4 +1,6 @@
-use super::{Block, Driver, Output, Request, Value, completions, info, json, result, string};
+use super::{
+    Block, Driver, Output, Permission, Request, Value, completions, info, json, result, string,
+};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn search_detail(item: &Value) -> String {
@@ -142,7 +144,7 @@ impl Driver<'_> {
             "config":{"features.default_mode_request_user_input":true},
             "approvalPolicy":"on-request",
             "approvalsReviewer":"user",
-            "sandbox": if req.plan { "read-only" } else { "workspace-write" },
+            "sandbox": if req.permission == Permission::Plan { "read-only" } else { "workspace-write" },
         });
         if !req.model.is_empty() {
             start["model"] = json!(req.model);
@@ -177,7 +179,7 @@ impl Driver<'_> {
                         "value":"When you need the user to choose between options, use the available request_user_input or request_user_input_async tool and wait for their answer before continuing."
                     }},
                     "approvalPolicy":"on-request", "approvalsReviewer":"user",
-                    "sandboxPolicy":{"type": if req.plan { "readOnly" } else { "workspaceWrite" }},
+                    "sandboxPolicy":{"type": if req.permission == Permission::Plan { "readOnly" } else { "workspaceWrite" }},
                 }),
             )
         });

@@ -15,12 +15,15 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   ShieldHalf,
+  ShieldOff,
+  Sparkles,
   Square,
   X,
 } from "lucide-react"
-import { agentIds, agents, desktop, fileName, type Agent, type Approval, type Workspace } from "./workspace"
+import { agentIds, agents, desktop, fileName, type Agent, type Approval, type Permission, type Workspace } from "./workspace"
 import { Logo, Menu } from "./controls"
 import { useCompletions } from "./CommandMenu"
 import { PromptInput } from "./PromptInput"
@@ -260,10 +263,30 @@ function ModelPicker({ w, buttonRef }: PickerProps) {
   )
 }
 
+type PermissionChoice = { mode: Permission; label: string; icon: typeof ShieldCheck; note?: string }
+const standard: PermissionChoice = { mode: "default", label: "Default permissions", icon: ShieldCheck }
+const permissions: Record<Agent, PermissionChoice[]> = {
+  codex: [standard, { mode: "plan", label: "Read-only", icon: ShieldHalf }],
+  antigravity: [standard],
+  opencode: [standard],
+  claude: [
+    { ...standard, note: "Ask before most edits and commands." },
+    { mode: "acceptEdits", label: "Accept edits", icon: Pencil, note: "Allow local edits and routine file operations." },
+    { mode: "auto", label: "Auto", icon: Sparkles, note: "Claude reviews actions on supported models." },
+    { mode: "plan", label: "Plan mode", icon: ListChecks, note: "Explore and propose changes first." },
+    { mode: "dontAsk", label: "Don’t ask", icon: ShieldOff, note: "Deny actions that would need approval." },
+    {
+      mode: "bypassPermissions",
+      label: "Bypass permissions",
+      icon: ShieldAlert,
+      note: "Skip most checks until you leave this chat. Use only in an isolated environment.",
+    },
+  ],
+}
+
 function Permissions({ w, buttonRef }: PickerProps) {
-  const plan = w.config.plan
-  const alt = w.agent === "claude" ? "Plan mode" : "Read-only"
-  const supported = w.agent === "codex" || w.agent === "claude"
+  const choices = permissions[w.agent]
+  const selected = choices.find((choice) => choice.mode === w.permission) ?? choices[0]
   return (
     <Menu
       buttonRef={buttonRef}
@@ -273,29 +296,33 @@ function Permissions({ w, buttonRef }: PickerProps) {
       placement="above"
       trigger={
         <>
-          {plan ? <ShieldHalf size={15} /> : <ShieldCheck size={15} />}
-          {plan ? alt : "Default permissions"}
+          <selected.icon size={15} className={selected.mode === "bypassPermissions" ? "danger" : undefined} />
+          {selected.label}
           <ChevronDown size={13} />
         </>
       }
     >
       <span className="menu-title">Permissions for {agents[w.agent].name}</span>
-      <button onClick={() => w.configure({ plan: false })}>
-        <ShieldCheck />
-        Default permissions{!plan && <Check className="end" />}
-      </button>
-      {supported && (
-        <button onClick={() => w.configure({ plan: true })}>
-          <ShieldHalf />
-          {alt}
-          {plan && <Check className="end" />}
+      {choices.map(({ mode, label, icon: Icon, note }) => (
+        <button
+          key={mode}
+          className={note ? "permission-choice" : undefined}
+          onClick={() => w.setPermission(mode)}
+        >
+          <Icon className={mode === "bypassPermissions" ? "danger" : undefined} />
+          <span>{label}{note && <small>{note}</small>}</span>
+          {selected.mode === mode && <Check className="end" />}
         </button>
+      ))}
+      {w.running ? (
+        <p className="menu-note">Changes apply to your next message.</p>
+      ) : w.agent !== "claude" && (
+        <p className="menu-note">
+          {w.agent === "codex" && w.permission === "default"
+            ? "Codex can edit files in this workspace. Additional access requires approval."
+            : "The CLI controls access. Requests for approval appear in this chat."}
+        </p>
       )}
-      <p className="menu-note">
-        {w.agent === "codex" && !plan
-          ? "Codex can edit files in this workspace. Additional access requires approval."
-          : "The CLI controls access. Requests for approval appear in this chat."}
-      </p>
     </Menu>
   )
 }

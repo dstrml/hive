@@ -1,4 +1,4 @@
-use super::{Command, Driver, Request, Session, completions, json, string};
+use super::{Command, Driver, Permission, Request, Session, completions, json, string};
 use uuid::Uuid;
 
 pub(super) fn configure(cmd: &mut Command, req: &Request, session: &Session) {
@@ -13,7 +13,14 @@ pub(super) fn configure(cmd: &mut Command, req: &Request, session: &Session) {
         "--permission-prompt-tool",
         "stdio",
         "--permission-mode",
-        if req.plan { "plan" } else { "default" },
+        match req.permission {
+            Permission::Default => "default",
+            Permission::Plan => "plan",
+            Permission::AcceptEdits => "acceptEdits",
+            Permission::Auto => "auto",
+            Permission::DontAsk => "dontAsk",
+            Permission::BypassPermissions => "bypassPermissions",
+        },
     ]);
     if let Some(id) = &session.remote_id {
         cmd.arg(format!("--resume={id}"));

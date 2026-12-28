@@ -521,6 +521,9 @@ pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background:
 .popup .logo { width: 16px; height: 16px; }
 .menu-title { display: block; color: var(--muted); font-size: 11.5px; font-weight: 540; padding: 6px 9px; }
 .menu-note { font-size: 12px; padding: 7px 9px; line-height: 1.5; width: 240px; color: var(--sub); white-space: normal; }
+.popup > .permission-choice { height: auto; padding-block: 8px; white-space: normal; text-align: left; }
+.permission-choice span { width: 240px; }
+.permission-choice small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--sub); line-height: 1.35; }
 .model-form { width: 294px; max-width: 100%; padding: 8px; }
 .model-options { overflow-y: auto; max-height: 166px; overscroll-behavior: contain; }
 .model-options button { max-width: 294px; }

@@ -527,7 +527,7 @@ mod tests {
             badges: vec![],
             model: "".into(),
             effort: "".into(),
-            plan: false,
+            permission: Default::default(),
         };
         let mut session = store.begin(&req).unwrap();
         session.remote_id = Some("saved".into());
@@ -658,7 +658,7 @@ mod discovery_tests {
             badges: vec![],
             model: "".into(),
             effort: "".into(),
-            plan: false,
+            permission: Default::default(),
         };
         let session = store.begin(&req).unwrap();
         assert_eq!(session.remote_id.as_deref(), Some("native-1"));
