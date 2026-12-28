@@ -10,9 +10,37 @@ import { Conversation } from "./Conversation"
 import { Panels } from "./Panels"
 import "./styles.css"
 
-if (import.meta.env.PROD) {
-  document.addEventListener("contextmenu", (event) => event.preventDefault(), true)
-}
+document.addEventListener("contextmenu", (event) => event.preventDefault(), true)
+
+window.addEventListener("keydown", (event) => {
+  if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return
+  if (event.key.toLowerCase() !== "a" && event.code !== "KeyA") return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}, true)
+
+// WebKit can extend a selection past user-select boundaries.
+document.addEventListener("selectionchange", () => {
+  const selection = document.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  const node = range.commonAncestorContainer
+  const parent = node instanceof Element ? node : node.parentElement
+  if (parent?.closest("input, textarea, [contenteditable=true], .transcript")) return
+
+  const chat = document.querySelector(".transcript")
+  if (!chat || (!chat.contains(range.startContainer) && !chat.contains(range.endContainer))) {
+    selection.removeAllRanges()
+    return
+  }
+  const clipped = range.cloneRange()
+  if (!chat.contains(range.startContainer)) clipped.setStart(chat, 0)
+  if (!chat.contains(range.endContainer)) clipped.setEnd(chat, chat.childNodes.length)
+  const backwards = selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset
+  const { startContainer, startOffset, endContainer, endOffset } = clipped
+  if (backwards) selection.setBaseAndExtent(endContainer, endOffset, startContainer, startOffset)
+  else selection.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset)
+})
 
 function ChatTitle({ chat, w }: { chat: Chat; w: Workspace }) {
   const [editing, setEditing] = useState(false)
@@ -30,7 +58,6 @@ function ChatTitle({ chat, w }: { chat: Chat; w: Workspace }) {
       autoFocus
       maxLength={120}
       defaultValue={chat.title}
-      onFocus={(event) => event.currentTarget.select()}
       onBlur={(event) => {
         const title = event.currentTarget.value.trim()
         setEditing(false)

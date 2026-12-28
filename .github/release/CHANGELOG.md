@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed Select All throughout Hive. You can still select text manually in text fields and chat messages.
+
 ## 0.1.1 - 2026-12-28
 
 - Use **Fork chat** to continue a conversation separately.

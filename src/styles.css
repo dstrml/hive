@@ -50,7 +50,18 @@
   --shadow: 0 8px 28px #0002, 0 2px 8px #0001;
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+input:is(:not([type]), [type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]),
+textarea, .tool pre, .turn-error,
+:where([contenteditable=true], .bubble, .markdown),
+:where([contenteditable=true], .bubble, .markdown) * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:is(button, [contenteditable=false]), :is(button, [contenteditable=false]) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
 body { margin: 0; color: var(--ink); background: var(--surface); overflow: hidden; }
 button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 button, .context {
@@ -89,7 +100,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 5px; }
 .attention { color: #db8d27; }
 .spin { animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.app { height: 100vh; display: flex; -webkit-user-select: none; user-select: none; }
+.app { height: 100vh; display: flex; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 aside {
   display: flex;
@@ -227,8 +238,6 @@ h1 { text-align: center; font-size: clamp(25px, 2.55vw, 33px); line-height: 1.18
   font-size: 15.5px;
   line-height: 1.5;
   letter-spacing: -.012em;
-  -webkit-user-select: text;
-  user-select: text;
 }
 .prompt-input .cm-editor.cm-focused { outline: none; }
 .prompt-input .cm-editor .cm-scroller {
@@ -293,8 +302,6 @@ h1 { text-align: center; font-size: clamp(25px, 2.55vw, 33px); line-height: 1.18
   box-shadow: 0 8px 32px #10111c1a, 0 2px 6px #0e0f1c0d;
   background: var(--float);
   color: var(--ink);
-  -webkit-user-select: none;
-  user-select: none;
 }
 .command-heading, .command-help {
   display: flex;
@@ -400,7 +407,7 @@ span.context { cursor: default; }
 
 .messages { flex: 1; overflow-y: auto; min-height: 0; padding: 0 var(--gutter); overflow-anchor: none; }
 .transcript, .dock { margin: 0 auto; width: min(100%, var(--content)); min-width: 0; }
-.transcript { padding: 24px 4px 30px; -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
+.transcript { padding: 24px 4px 30px; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
 .dock { width: min(calc(100% - var(--gutter) * 2), var(--content)); position: relative; padding: 8px 0 16px; }
 .jump { position: absolute; top: -37px; left: calc(50% - 16px); border-radius: 100%; width: 33px; height: 33px; background: var(--float); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .jump:enabled:hover { background: var(--soft); }
@@ -449,7 +456,7 @@ dialog.image-preview {
 .markdown th, .markdown td { padding: 6px 10px; border: 1px solid var(--border); text-align: left; }
 code, pre { font-family: var(--mono); font-size: 12.75px; line-height: 1.65; }
 :not(pre) > code { background: var(--soft); padding: 2px 5px; border-radius: 5px; }
-pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background: var(--soft); -webkit-user-select: text; user-select: text; }
+pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background: var(--soft); }
 .code { position: relative; }
 .code pre { padding-right: 42px; }
 .code .copy { position: absolute; right: 6px; top: 6px; background: var(--soft); }
@@ -477,8 +484,6 @@ pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background:
   min-height: 22px;
   color: var(--sub);
   font-weight: 480;
-  -webkit-user-select: none;
-  user-select: none;
 }
 .run-layers { overflow: visible; fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
 .run-layers path { stroke: #e76c8e; animation: layer-wave 1.2s ease-in-out infinite; }
@@ -506,7 +511,7 @@ pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background:
 .choice { display: flex; justify-content: flex-start; text-align: left; white-space: normal; width: 100%; padding: 7px; margin-bottom: 4px; background: var(--soft); }
 
 .popup, dialog { border: 1px solid var(--line); background: var(--float); color: var(--ink); box-shadow: 0 6px 30px #10111c19, 0 2px 6px #0e0f1c0c; }
-.popup { position: fixed; z-index: 6; padding: 5px; min-width: 180px; max-width: min(320px, 90vw); overflow: auto; border-radius: 13px; -webkit-user-select: none; user-select: none; }
+.popup { position: fixed; z-index: 6; padding: 5px; min-width: 180px; max-width: min(320px, 90vw); overflow: auto; border-radius: 13px; }
 .popup > button, .model-options button { display: flex; justify-content: flex-start; width: 100%; padding: 0 9px; height: 32px; gap: 9px; font-size: 13px; }
 .popup svg, .segmented svg { width: 15px; height: 15px; }
 .popup .logo { width: 16px; height: 16px; }
@@ -609,7 +614,7 @@ dialog.settings { width: min(560px, 94vw); }
 .installed { height: 60px; }
 .installed + .installed { border-top: 1px solid var(--line); }
 .installed div { min-width: 0; }
-.installed p { font-size: 12px; margin-top: 3px; -webkit-user-select: text; user-select: text; }
+.installed p { font-size: 12px; margin-top: 3px; }
 .installed > span { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); white-space: nowrap; }
 .installed > span svg { color: var(--status); }
 dialog.search { width: min(570px, 90vw); margin-top: 16vh; }

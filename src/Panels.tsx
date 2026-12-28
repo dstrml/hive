@@ -170,7 +170,6 @@ export function Panels({ w }: { w: Workspace }) {
   useEffect(() => {
     const d = dialog.current!
     d.showModal()
-    d.querySelector("input")?.select()
     return () => d.close()
   }, [])
   return (

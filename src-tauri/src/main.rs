@@ -349,6 +349,23 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Runs::default())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if let Some(menu) = app.menu() {
+                for item in menu.items()? {
+                    if let Some(edit) = item.as_submenu()
+                        && edit.text()? == "Edit"
+                    {
+                        for action in edit.items()? {
+                            if let Some(entry) = action.as_predefined_menuitem()
+                                && matches!(entry.text()?.as_str(), "Select All" | "Select &All")
+                            {
+                                edit.remove(entry)?;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
             let store =
                 Store::open(app.path().app_local_data_dir()?).map_err(std::io::Error::other)?;
             app.manage(store);
