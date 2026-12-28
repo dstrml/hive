@@ -1,3 +1,10 @@
 # Changelog
 
 ## Unreleased
+
+- Use **Fork chat** to continue a conversation separately.
+- Edit your last message while the turn is running.
+- Click a chat title to rename it. Press Enter to save or Esc to cancel.
+- Consecutive tool calls of the same kind now share one expandable row, with more space around each group.
+- Hive checks for existing chats once when you add a project.
+- Codex questions now open a picker and wait for your response. You can select an option or type your own answer.
