@@ -2,7 +2,7 @@ use super::{Answer, Driver, Event, Value, display, err, json, string};
 use uuid::Uuid;
 
 impl Driver<'_> {
-    async fn ask(
+    pub(super) async fn ask(
         &mut self,
         title: &str,
         detail: &Value,
@@ -13,7 +13,8 @@ impl Driver<'_> {
             .and_then(|q| q["options"].as_array())
             .into_iter()
             .flatten()
-            .filter_map(|o| o["label"].as_str().map(str::to_owned))
+            .filter_map(|o| o.as_str().or_else(|| o["label"].as_str()))
+            .map(str::to_owned)
             .collect();
         self.output
             .channel

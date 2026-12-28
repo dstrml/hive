@@ -97,6 +97,104 @@ async fn codex_handles_early_delta_and_permission_denial() {
 }
 
 #[tokio::test]
+async fn codex_enables_blocking_questions_in_default_mode() {
+    exchange(request(Agent::Codex), r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r thread
+        case "$thread" in *'"features.default_mode_request_user_input":true'*) ;; *) exit 1;; esac
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r prompt
+        echo '{"id":3,"result":{"turn":{"id":"one"}}}'
+        echo '{"method":"item/tool/requestUserInput","id":17,"params":{"questions":[{"id":"layout","question":"Which layout?","options":[{"label":"next"}]}]}}'
+        read -r answer
+        case "$answer" in *'"layout":{"answers":["next"]}'*) ;; *) exit 1;; esac
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Hello world"}}}'
+        echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+    "#,None,true).await;
+}
+
+#[tokio::test]
+async fn codex_async_questions_pause_and_continue_with_the_picked_and_typed_answers() {
+    let mut cmd = Command::new("sh");
+    cmd.arg("-ec").arg(r#"
+        read -r init
+        echo '{"id":1,"result":{}}'
+        read -r ready
+        read -r thread
+        case "$thread" in *thread/resume*'"features.default_mode_request_user_input":true'*) ;; *) exit 1;; esac
+        echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+        read -r prompt
+        echo '{"id":3,"result":{"turn":{"id":"one"}}}'
+        echo '{"method":"item/completed","params":{"threadId":"saved","item":{"type":"agentMessage","delivery":"async","text":"Checking files","questions":null}}}'
+        for event in started completed; do
+            printf '%s\n' '{"method":"item/'"$event"'","params":{"threadId":"saved","turnId":"one","item":{"id":"ask","type":"agentMessage","delivery":"async","text":"Which layout?\n- Compact\n- Full","questions":[{"title":"Which layout?","options":["Compact","Full"]},{"title":"What name?","options":null}]}}}'
+        done
+        read -r interrupt
+        case "$interrupt" in *turn/interrupt*'"threadId":"saved"'*'"turnId":"one"'*) ;; *) exit 1;; esac
+        echo '{"id":4,"result":{}}'
+        echo '{"method":"turn/completed","params":{"threadId":"saved","turn":{"id":"one","status":"interrupted"}}}'
+        read -r reply
+        case "$reply" in *turn/start*Compact*Example*'"threadId":"saved"'*) ;; *) exit 1;; esac
+        case "$reply" in *'/tmp/a b'*) exit 1;; esac
+        echo '{"id":3,"result":{"turn":{"id":"two"}}}'
+        echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Done"}}}'
+        echo '{"method":"turn/completed","params":{"turn":{"id":"two","status":"completed"}}}'
+    "#);
+    let mut session = Session {
+        cwd: env::temp_dir(),
+        remote_id: Some("saved".into()),
+        context: String::new(),
+    };
+    let (replies, answers) = mpsc::channel(2);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut out = Output {
+        blocks: vec![],
+        channel: Channel::new(move |body| {
+            events.send(body.deserialize::<Value>().unwrap()).unwrap();
+            Ok(())
+        }),
+    };
+    let (_stop, stopped) = oneshot::channel();
+    let req = request(Agent::Codex);
+    let respond = async {
+        for (title, options, answer) in [
+            ("Which layout?", json!(["Compact", "Full"]), "Compact"),
+            ("What name?", json!([]), "Example"),
+        ] {
+            let mut event = received.recv().await.unwrap();
+            while event["kind"] != "approval" {
+                event = received.recv().await.unwrap();
+            }
+            assert_eq!(event["question"], true);
+            assert_eq!(event["title"], title);
+            assert_eq!(event["options"], options);
+            replies
+                .send(Answer {
+                    id: string(&event["id"]).to_owned(),
+                    allow: true,
+                    text: answer.into(),
+                })
+                .await
+                .unwrap();
+        }
+    };
+    timeout(Duration::from_secs(4), async {
+        let (result, ()) = tokio::join!(
+            run_process(cmd, &req, &mut session, &mut out, answers, stopped),
+            respond
+        );
+        assert_eq!(result, Ok(false));
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(&out.blocks[..], [Block::Text { text }, Block::Tool { .. }, Block::Tool { .. }, Block::Text { text: end }] if text.trim() == "Checking files" && end.trim() == "Done")
+    );
+}
+
+#[tokio::test]
 async fn codex_search_updates_match_the_original_rows_in_the_stream_and_history() {
     let mut cmd = Command::new("sh");
     cmd.arg("-ec").arg(r#"

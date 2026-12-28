@@ -68,6 +68,26 @@ fn native_command(prompt: &str) -> Result<Option<(&'static str, Value)>, String>
 }
 
 impl Driver<'_> {
+    async fn answer_codex_questions(&mut self, questions: &[Value]) -> Result<String, String> {
+        let mut replies = Vec::new();
+        for question in questions {
+            let title = string(&question["title"]);
+            let answer = self.ask(title, &Value::Null, Some(question)).await?;
+            let (label, text) = if answer.allow {
+                ("Answered question", answer.text)
+            } else {
+                ("Skipped question", "Skipped. No approval given.".into())
+            };
+            self.output
+                .tool(label, &Value::String(format!("{title}\n{text}")));
+            replies.push(json!({"question":title,"answer":text}));
+        }
+        Ok(format!(
+            "Continue the task with these answers to your questions:\n{}",
+            json!(replies)
+        ))
+    }
+
     pub(super) async fn initialize_codex(&mut self) -> Result<(), String> {
         self.rpc(
             1,
@@ -119,6 +139,7 @@ impl Driver<'_> {
         input.insert(0, json!({"type":"text","text":text}));
         let mut start = json!({
             "cwd":self.session.cwd,
+            "config":{"features.default_mode_request_user_input":true},
             "approvalPolicy":"on-request",
             "approvalsReviewer":"user",
             "sandbox": if req.plan { "read-only" } else { "workspace-write" },
@@ -151,6 +172,10 @@ impl Driver<'_> {
                 "turn/start",
                 json!({
                     "input":input,
+                    "additionalContext":{"hive.questions":{
+                        "kind":"application",
+                        "value":"When you need the user to choose between options, use the available request_user_input or request_user_input_async tool and wait for their answer before continuing."
+                    }},
                     "approvalPolicy":"on-request", "approvalsReviewer":"user",
                     "sandboxPolicy":{"type": if req.plan { "readOnly" } else { "workspaceWrite" }},
                 }),
@@ -167,6 +192,7 @@ impl Driver<'_> {
             .await?;
         let mut streamed = HashSet::new();
         let mut searches = HashMap::new();
+        let mut questions = Vec::new();
         loop {
             let frame = self.next().await?;
             if frame["id"] == 3 {
@@ -183,6 +209,29 @@ impl Driver<'_> {
             let item = &p["item"];
             match string(&frame["method"]) {
                 "turn/started" => self.turn_id = p["turn"]["id"].as_str().map(str::to_owned),
+                "item/completed"
+                    if method == "turn/start"
+                        && item["type"] == "agentMessage"
+                        && let Some(batch) = item["questions"].as_array()
+                        && batch.iter().any(|q| !string(&q["title"]).trim().is_empty()) =>
+                {
+                    if questions.is_empty() {
+                        let turn_id = p["turnId"]
+                            .as_str()
+                            .or(self.turn_id.as_deref())
+                            .ok_or("Codex did not identify the turn asking the question.")?;
+                        self.send(json!({"id":4,"method":"turn/interrupt","params":{
+                            "threadId":id,"turnId":turn_id
+                        }}))
+                        .await?;
+                    }
+                    questions.extend(
+                        batch
+                            .iter()
+                            .filter(|q| !string(&q["title"]).trim().is_empty())
+                            .cloned(),
+                    );
+                }
                 "item/agentMessage/delta" | "item/plan/delta" => {
                     streamed.insert(string(&p["itemId"]).to_owned());
                     self.output.delta(string(&p["delta"]));
@@ -213,6 +262,22 @@ impl Driver<'_> {
                         self.output.delta(text);
                     }
                     self.output.delta("\n\n");
+                }
+                "turn/completed"
+                    if !questions.is_empty()
+                        && matches!(
+                            string(&p["turn"]["status"]),
+                            "interrupted" | "cancelled" | "completed"
+                        ) =>
+                {
+                    self.turn_id = None;
+                    let reply = self.answer_codex_questions(&questions).await?;
+                    questions.clear();
+                    streamed.clear();
+                    searches.clear();
+                    turn["input"] = json!([{"type":"text","text":reply}]);
+                    self.send(json!({"id":3,"method":method,"params":turn}))
+                        .await?;
                 }
                 "turn/completed" => {
                     let turn = &p["turn"];
