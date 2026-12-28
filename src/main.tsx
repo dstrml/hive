@@ -1,20 +1,63 @@
 import { createRoot } from "react-dom/client"
-import { useEffect } from "react"
-import { invoke } from "@tauri-apps/api/core"
-import { FolderOpen, FolderPlus, Paperclip, PanelLeft, SquarePen, X } from "lucide-react"
-import { desktop, useWorkspace } from "./workspace"
-import { macOS, openFolderLabel, shortcut } from "./platform"
+import { useEffect, useState } from "react"
+import { FolderPlus, Paperclip, PanelLeft, SquarePen, X } from "lucide-react"
+import { desktop, useWorkspace, type Chat, type Workspace } from "./workspace"
+import { macOS, shortcut } from "./platform"
+import { FolderActions } from "./controls"
 import { Sidebar, Navigation, ChatMenu } from "./Sidebar"
 import { Welcome } from "./Composer"
 import { Conversation } from "./Conversation"
 import { Panels } from "./Panels"
 import "./styles.css"
 
+if (import.meta.env.PROD) {
+  document.addEventListener("contextmenu", (event) => event.preventDefault(), true)
+}
+
+function ChatTitle({ chat, w }: { chat: Chat; w: Workspace }) {
+  const [editing, setEditing] = useState(false)
+  if (!editing) {
+    return (
+      <button className="chat-title ellipsis" title="Rename chat" onClick={() => setEditing(true)}>
+        {chat.title}
+      </button>
+    )
+  }
+  return (
+    <input
+      className="chat-title"
+      aria-label="Chat name"
+      autoFocus
+      maxLength={120}
+      defaultValue={chat.title}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => {
+        const title = event.currentTarget.value.trim()
+        setEditing(false)
+        if (title && title !== chat.title) void w.edit(chat, "rename", title)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== "Escape") return
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing) return
+        event.preventDefault()
+        if (event.key === "Escape") event.currentTarget.value = chat.title
+        event.currentTarget.blur()
+        w.focus()
+      }}
+    />
+  )
+}
+
 function App() {
   const w = useWorkspace()
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (w.panel) return
+      if (e.key === "Escape" && !e.isComposing && w.draft.edit) {
+        w.cancelEdit()
+        return
+      }
       if (e.key === "Escape" && w.running) {
         w.stop()
         return
@@ -63,9 +106,13 @@ function App() {
           >
             <PanelLeft />
           </button>
-          <strong className="ellipsis" data-tauri-drag-region>
-            {w.chat?.title || "New chat"}
-          </strong>
+          {w.chat && !w.chat.external ? (
+            <ChatTitle key={w.chat.id} chat={w.chat} w={w} />
+          ) : (
+            <strong className="ellipsis" data-tauri-drag-region>
+              {w.chat?.title || "New chat"}
+            </strong>
+          )}
           {w.chat && <ChatMenu w={w} chat={w.chat} />}
           <div className="header-actions">
             {w.updater.installed ? (
@@ -81,14 +128,7 @@ function App() {
               </button>
             )}
             {w.id || w.project ? (
-              <button
-                className="header-button"
-                title="Open working folder"
-                onClick={() => invoke("open_folder", { project: w.project, chat: w.id || "" }).catch(w.error)}
-              >
-                <FolderOpen />
-                {openFolderLabel}
-              </button>
+              <FolderActions w={w} />
             ) : (
               <button className="header-button" onClick={w.addProject} title={`Choose a trusted folder (${shortcut("O")})`}>
                 <FolderPlus />

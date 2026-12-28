@@ -42,6 +42,7 @@ impl Probe {
             session: Session {
                 cwd,
                 remote_id: None,
+                context: String::new(),
             },
             output: Output {
                 blocks: vec![],

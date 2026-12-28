@@ -117,7 +117,56 @@ pub async fn load(agent: Agent, cwd: PathBuf, id: String) -> Result<Vec<Turn>, S
     Ok(turns)
 }
 
+pub async fn fork(agent: Agent, cwd: PathBuf, id: &str) -> Result<Option<String>, String> {
+    if agent == Agent::Claude || agent.path().is_none() {
+        return Ok(None);
+    }
+    timeout(Duration::from_secs(30), async {
+        let mut probe = Probe::start(agent, cwd)?;
+        let fork = probe.driver().fork_session(agent, id).await?;
+        probe.close().await;
+        Ok(fork)
+    })
+    .await
+    .map_err(|_| "Forking the agent session timed out.".to_owned())?
+}
+
 impl Driver<'_> {
+    async fn fork_session(&mut self, agent: Agent, id: &str) -> Result<Option<String>, String> {
+        let fork = if agent == Agent::Codex {
+            self.initialize_codex().await?;
+            let reply = self
+                .rpc(
+                    2,
+                    "thread/fork",
+                    json!({
+                        "threadId":id, "cwd":self.session.cwd, "excludeTurns":true
+                    }),
+                )
+                .await?;
+            string(&reply["thread"]["id"]).to_owned()
+        } else {
+            let init = self.initialize_acp().await?;
+            if !init["agentCapabilities"]["sessionCapabilities"]["fork"].is_object() {
+                return Ok(None);
+            }
+            let reply = self
+                .rpc(
+                    2,
+                    "session/fork",
+                    json!({
+                        "sessionId":id, "cwd":self.session.cwd, "mcpServers":[]
+                    }),
+                )
+                .await?;
+            string(&reply["sessionId"]).to_owned()
+        };
+        if fork.trim().is_empty() || fork == id {
+            return Err("The agent did not return a new session ID.".into());
+        }
+        Ok(Some(fork))
+    }
+
     async fn list_sessions(&mut self, agent: Agent) -> Result<Vec<Summary>, String> {
         let codex = agent == Agent::Codex;
         let (method, key, mut params) = if codex {
@@ -224,6 +273,7 @@ impl Driver<'_> {
 fn new_turn(prompt: &str) -> Turn {
     Turn {
         id: Uuid::new_v4().to_string(),
+        replaces: None,
         prompt: prompt.into(),
         badges: vec![],
         files: vec![],
@@ -344,6 +394,69 @@ mod tests {
     };
 
     #[tokio::test]
+    async fn forks_use_new_thread_ids_and_respect_acp_capabilities() {
+        let mut child = Command::new("sh")
+            .arg("-ec")
+            .arg(
+                r#"
+            read -r init
+            echo '{"id":1,"result":{}}'
+            read -r ready
+            read -r fork
+            case "$fork" in *thread/fork*'"threadId":"source"'*) ;; *) exit 1;; esac
+            echo '{"id":2,"result":{"thread":{"id":"branch","sessionId":"source"}}}'
+            read -r init
+            echo '{"id":1,"result":{}}'
+            read -r init
+            case "$init" in *initialize*) ;; *) exit 1;; esac
+            echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"fork":{}}}}}'
+            read -r fork
+            case "$fork" in *session/fork*'"sessionId":"source"'*) ;; *) exit 1;; esac
+            echo '{"id":2,"result":{"sessionId":"copy"}}'
+        "#,
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut session = Session {
+            cwd: std::env::temp_dir(),
+            remote_id: None,
+            context: String::new(),
+        };
+        let mut output = Output {
+            blocks: vec![],
+            channel: Channel::new(|_| Ok(())),
+        };
+        let mut driver = Driver {
+            stdin: child.stdin.take().unwrap(),
+            lines: BufReader::new(child.stdout.take().unwrap()).lines(),
+            answers: mpsc::channel(1).1,
+            session: &mut session,
+            output: &mut output,
+            turn_id: None,
+        };
+        timeout(Duration::from_secs(4), async {
+            let codex = driver.fork_session(Agent::Codex, "source").await.unwrap();
+            assert_eq!(codex.as_deref(), Some("branch"));
+            let unsupported = driver
+                .fork_session(Agent::Antigravity, "source")
+                .await
+                .unwrap();
+            assert!(unsupported.is_none());
+            let acp = driver
+                .fork_session(Agent::Opencode, "source")
+                .await
+                .unwrap();
+            assert_eq!(acp.as_deref(), Some("copy"));
+            assert!(child.wait().await.unwrap().success());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn acp_discovery_paginates_and_loads_only_the_requested_session() {
         let project = if cfg!(windows) { "C:/demo" } else { "/demo" };
         let mut child = Command::new("sh").arg("-ec").arg(r#"
@@ -367,6 +480,7 @@ mod tests {
         let mut session = Session {
             cwd: project.into(),
             remote_id: None,
+            context: String::new(),
         };
         let mut output = Output {
             blocks: vec![],

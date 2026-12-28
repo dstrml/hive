@@ -68,6 +68,7 @@ mod tests {
         fs::write(&attached, PNG).unwrap();
         fs::write(&outside, PNG).unwrap();
         let req = Request {
+            replaces: None,
             chat: Uuid::new_v4().to_string(),
             turn: Uuid::new_v4().to_string(),
             agent: Agent::Codex,

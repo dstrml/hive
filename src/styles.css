@@ -178,7 +178,10 @@ footer { padding-bottom: 13px; padding-top: 8px; }
 .thread-row:is(:hover,:focus-within,:has([aria-expanded=true])) .row-body { padding-right: 34px; }
 .thread-row:is(:hover,:focus-within,:has([aria-expanded=true])) .row-body > :last-child { display: none; }
 header { padding: 0 20px 0 23px; gap: 7px; }
-header strong { font-size: 14px; letter-spacing: -.015em; }
+header strong, header .chat-title { font-size: 14px; font-weight: 560; letter-spacing: -.015em; }
+header .chat-title { margin: 0 -6px; text-align: left; }
+header button.chat-title { padding: 5px 6px; }
+header input.chat-title { width: 36ch; padding: 4px 5px; font-size: 14px; }
 header .navigation { margin-left: -20px; margin-right: 4px; gap: 2px; padding-right: 6px; }
 header .navigation .toggle { margin-right: 5px; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
@@ -195,6 +198,7 @@ header .navigation .toggle { margin-right: 5px; }
   background: var(--float);
 }
 .header-button svg { width: 15px; height: 15px; }
+.header-button.folder-action { width: 30px; padding: 0; }
 .update-status { font-size: 12px; color: var(--sub); white-space: nowrap; }
 .mobile-toggle { display: none; }
 .primary, .send { background: var(--ink); color: var(--invert); }
@@ -216,6 +220,8 @@ h1 { text-align: center; font-size: clamp(25px, 2.55vw, 33px); line-height: 1.18
   cursor: text;
 }
 .composer:focus-within { box-shadow: var(--shadow); border-color: var(--focus); }
+.edit-bar { display: flex; align-items: center; gap: 6px; color: var(--sub); margin: -6px 0 10px 5px; font-size: 12px; cursor: default; }
+.edit-bar button { padding: 4px 7px; }
 .prompt-input {
   margin: 0 5px;
   font-size: 15.5px;
@@ -403,8 +409,10 @@ span.context { cursor: default; }
 .user .files { justify-content: flex-end; align-items: center; max-width: 100%; }
 .user .inline-image img { max-width: min(155px, 100%); max-height: 120px; }
 .bubble { background: var(--soft); border-radius: 19px; padding: 10px 16px; max-width: 82%; white-space: pre-wrap; }
-.user .copy { opacity: 0; }
-.user:hover .copy, .user .copy:focus-visible { opacity: 1; }
+.message-tools, .versions { display: flex; align-items: center; }
+.versions { color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+.versions .icon { width: 23px; }
+.user:not(:hover) .message-tools:not(:focus-within) > button { opacity: 0; }
 .markdown > * + *, .markdown + .markdown { margin-top: 13px; }
 .markdown h1, .markdown h2, .markdown h3, .markdown h4 { font-size: 1.12em; text-align: left; font-weight: 620; margin-bottom: 6px; line-height: 1.4; letter-spacing: -.015em; }
 .markdown h1 { font-size: 1.35em; }
@@ -445,11 +453,13 @@ pre { margin: 0; padding: 13px; border-radius: 11px; overflow: auto; background:
 .code { position: relative; }
 .code pre { padding-right: 42px; }
 .code .copy { position: absolute; right: 6px; top: 6px; background: var(--soft); }
-.tool { margin: 5px 0; color: var(--sub); font-size: 13px; }
+.tool { margin: 12px 0; color: var(--sub); font-size: 13px; }
 .tool-label { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; }
 .tool summary { cursor: pointer; }
 .tool summary::-webkit-details-marker { display: none; }
 .tool[open] summary svg:last-child { transform: rotate(90deg); }
+.tool pre:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.tool pre + pre { margin-top: 0; border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
 .tool pre {
   margin-top: 3px;
   padding: 6px 9px;

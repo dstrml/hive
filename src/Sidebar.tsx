@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react"
-import { invoke } from "@tauri-apps/api/core"
 import {
   ChevronDown,
   ChevronLeft,
@@ -7,9 +6,9 @@ import {
   CircleAlert,
   Ellipsis,
   Folder,
-  FolderOpen,
   FolderPlus,
   EyeOff,
+  GitFork,
   History,
   LoaderCircle,
   PanelLeft,
@@ -17,7 +16,6 @@ import {
   Pin,
   PinOff,
   Plus,
-  RefreshCw,
   Search,
   Settings2,
   Settings,
@@ -26,8 +24,8 @@ import {
   X,
 } from "lucide-react"
 import { agents, agentIds, fileName, desktop, type Chat, type Workspace } from "./workspace"
-import { Logo, Menu } from "./controls"
-import { macOS, openFolderLabel, shortcut } from "./platform"
+import { FolderActions, Logo, Menu } from "./controls"
+import { macOS, shortcut } from "./platform"
 import hiveIcon from "../src-tauri/icons/64x64.png"
 
 function age(timestamp: number) {
@@ -57,10 +55,22 @@ export function Navigation({ w }: { w: Workspace }) {
 }
 
 export function ChatMenu({ w, chat }: { w: Workspace; chat: Chat }) {
+  const busy = !!w.runs[chat.id] || w.forking === chat.id
+  const fork = (
+    <button
+      disabled={!!w.forking || busy}
+      title={w.runs[chat.id] ? "Wait for this turn to finish" : "Continue separately in the same folder"}
+      onClick={() => w.forkChat(chat)}
+    >
+      {w.forking === chat.id ? <LoaderCircle className="spin" /> : <GitFork />}
+      Fork chat
+    </button>
+  )
   if (chat.external)
     return (
       <Menu className="icon more" label="Chat options" align="end" trigger={<Ellipsis />}>
-        <button onClick={() => w.edit(chat, "hide")}>
+        {fork}
+        <button disabled={busy} onClick={() => w.edit(chat, "hide")}>
           <EyeOff />
           Hide from Hive
         </button>
@@ -76,9 +86,10 @@ export function ChatMenu({ w, chat }: { w: Workspace; chat: Chat }) {
         <Pencil />
         Rename
       </button>
+      {fork}
       <button
         className="danger"
-        disabled={!!w.runs[chat.id]}
+        disabled={busy}
         onClick={() => w.setPanel({ type: "delete", chat })}
       >
         <Trash2 />
@@ -102,8 +113,8 @@ function ChatRow({ w, chat }: { w: Workspace; chat: Chat }) {
         {chat.external && <History className="external-chat" size={13} aria-label="From agent history" />}
         {run?.approval ? (
           <CircleAlert className="attention" size={14} />
-        ) : run ? (
-          <LoaderCircle className="spin" size={14} />
+        ) : run || w.forking === chat.id ? (
+          <LoaderCircle className="spin" size={14} aria-label={run ? "Running" : "Forking chat"} />
         ) : w.unread.has(chat.id) ? (
           <span className="unread" />
         ) : (
@@ -147,10 +158,7 @@ function Project({ w, path }: { w: Workspace; path: string }) {
           className="row-body"
           title={path}
           aria-expanded={open}
-          onClick={() => {
-            setOpen(!open)
-            if (!open && !scan) void w.scan(path)
-          }}
+          onClick={() => setOpen(!open)}
         >
           <Folder size={16} className="project-icon" />
           <ChevronDown size={14} className={"project-chevron" + (!open ? " collapsed" : "")} />
@@ -159,25 +167,12 @@ function Project({ w, path }: { w: Workspace; path: string }) {
         <div className="project-actions">
           {scan?.pending && <LoaderCircle className="spin" size={13} aria-label="Finding chats" />}
           <Menu className="icon" label="Project options" trigger={<Ellipsis />}>
-            <button
-              disabled={!!scan}
-              onClick={() => {
-                setOpen(true)
-                void w.scan(path, true)
-              }}
-            >
-              <RefreshCw />
-              {scan?.pending ? "Finding chats…" : scan ? "Checked this session" : "Refresh chats"}
-            </button>
             {scan?.failures.map((failure) => (
               <p key={failure} className="menu-note">
                 {failure}
               </p>
             ))}
-            <button onClick={() => invoke("open_folder", { project: path, chat: "" }).catch(w.error)}>
-              <FolderOpen />
-              {openFolderLabel}
-            </button>
+            <FolderActions w={w} path={path} />
             <button
               disabled={hasSavedChats}
               title={hasSavedChats ? "Remove saved chats first" : ""}

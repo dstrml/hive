@@ -29,7 +29,7 @@ pub(super) fn configure(cmd: &mut Command, req: &Request, session: &Session) {
 impl Driver<'_> {
     pub(super) async fn claude(&mut self, req: &Request) -> Result<(), String> {
         let refs = completions::mentions(&req.prompt);
-        let mut text = req.text();
+        let mut text = req.text(self.session);
         if refs.is_empty() {
             self.send(json!({
                 "type":"control_request","request_id":"init","request":{"subtype":"initialize"}

@@ -1,3 +1,5 @@
+mod forks;
+
 use crate::agents::{Agent, Block, Request, history::Summary};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -49,6 +51,7 @@ pub struct Badge {
 #[derive(Serialize)]
 pub struct Turn {
     pub id: String,
+    pub replaces: Option<String>,
     pub prompt: String,
     pub badges: Vec<Badge>,
     pub files: Vec<String>,
@@ -60,6 +63,19 @@ pub struct Turn {
 pub struct Session {
     pub cwd: PathBuf,
     pub remote_id: Option<String>,
+    pub context: String,
+}
+
+fn suggested_title(prompt: &str) -> String {
+    prompt
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(36)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }
 
 impl Store {
@@ -93,15 +109,32 @@ impl Store {
              );",
         )
         .map_err(err)?;
-        if db
+        let version = db
             .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-            .map_err(err)?
-            == 0
-        {
+            .map_err(err)?;
+        if version == 0 {
             db.execute_batch(
                 "BEGIN;
                  ALTER TABLE turns ADD COLUMN badges TEXT NOT NULL DEFAULT '[]';
                  PRAGMA user_version = 1;
+                 COMMIT;",
+            )
+            .map_err(err)?;
+        }
+        if version < 2 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE turns ADD COLUMN replaces TEXT;
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )
+            .map_err(err)?;
+        }
+        if version < 3 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE chats ADD COLUMN fork_root TEXT;
+                 PRAGMA user_version = 3;
                  COMMIT;",
             )
             .map_err(err)?;
@@ -251,7 +284,7 @@ impl Store {
     pub fn history(&self, chat: &str) -> Result<Vec<Turn>, String> {
         let db = self.db.lock().map_err(err)?;
         let mut stmt = db.prepare(
-            "SELECT id, prompt, files, blocks, error, stopped, badges FROM turns WHERE chat=? ORDER BY rowid",
+            "SELECT id, prompt, files, blocks, error, stopped, badges, replaces FROM turns WHERE chat=? ORDER BY rowid",
         ).map_err(err)?;
         let rows = stmt
             .query_map([chat], |row| {
@@ -263,13 +296,15 @@ impl Store {
                     row.get(4)?,
                     row.get(5)?,
                     row.get::<_, String>(6)?,
+                    row.get(7)?,
                 ))
             })
             .map_err(err)?;
         rows.map(|row| {
-            let (id, prompt, files, blocks, error, stopped, badges) = row.map_err(err)?;
+            let (id, prompt, files, blocks, error, stopped, badges, replaces) = row.map_err(err)?;
             Ok(Turn {
                 id,
+                replaces,
                 prompt,
                 badges: serde_json::from_str(&badges).map_err(err)?,
                 files: serde_json::from_str(&files).map_err(err)?,
@@ -281,13 +316,13 @@ impl Store {
         .collect()
     }
 
-    pub fn add_project(&self, path: &str) -> Result<(), String> {
+    pub fn add_project(&self, path: &str) -> Result<bool, String> {
         self.db
             .lock()
             .map_err(err)?
             .execute("INSERT OR IGNORE INTO projects VALUES (?)", [path])
-            .map_err(err)?;
-        Ok(())
+            .map(|inserted| inserted == 1)
+            .map_err(err)
     }
 
     pub fn remove_project(&self, path: &str) -> Result<(), String> {
@@ -311,7 +346,14 @@ impl Store {
             }
             return Ok(path.into());
         }
-        let id = uuid::Uuid::parse_str(chat).map_err(err)?;
+        let root: Option<String> = db
+            .query_row("SELECT fork_root FROM chats WHERE id=?", [chat], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(err)?
+            .flatten();
+        let id = Uuid::parse_str(root.as_deref().unwrap_or(chat)).map_err(err)?;
         let path = self.root.join("chats").join(id.to_string());
         std::fs::create_dir_all(&path).map_err(err)?;
         Ok(path)
@@ -376,34 +418,61 @@ impl Store {
         let cwd = self.directory(req.project.as_deref(), &req.chat)?;
         let mut db = self.db.lock().map_err(err)?;
         let tx = db.transaction().map_err(err)?;
-        let title = req.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-        let title: String = title.chars().take(72).collect();
+        let title = suggested_title(&req.prompt);
         tx.execute(
             "INSERT INTO chats (id,agent,project,title,updated) VALUES (?,?,?,?,unixepoch())
              ON CONFLICT(id) DO UPDATE SET updated=unixepoch()",
             params![req.chat, req.agent.key(), req.project, title],
         )
         .map_err(err)?;
-        let remote_id = tx
+        let (remote_id, forked): (Option<String>, bool) = tx
             .query_row(
-                "SELECT remote_id FROM chats WHERE id=? AND agent=? AND project IS ?",
+                "SELECT remote_id, fork_root IS NOT NULL FROM chats WHERE id=? AND agent=? AND project IS ?",
                 params![req.chat, req.agent.key(), req.project],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(|_| "The chat belongs to another agent or project.".to_owned())?;
+        let context = if forked && remote_id.is_none() {
+            forks::context(&tx, &req.chat).map_err(err)?
+        } else {
+            String::new()
+        };
+        if let Some(previous) = &req.replaces {
+            let prompt: String = tx
+                .query_row(
+                    "SELECT prompt FROM turns WHERE id=?1 AND chat=?2 AND
+                 rowid=(SELECT max(rowid) FROM turns WHERE chat=?2)",
+                    params![previous, req.chat],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(err)?
+                .ok_or("Only the last message can be edited.")?;
+            tx.execute(
+                "UPDATE chats SET title=?1 WHERE id=?2 AND title=?3 AND
+                 (SELECT count(*) FROM turns WHERE chat=?2 AND replaces IS NULL)=1",
+                params![title, req.chat, suggested_title(&prompt)],
+            )
+            .map_err(err)?;
+        }
         tx.execute(
-            "INSERT INTO turns (id,chat,prompt,files,badges) VALUES (?,?,?,?,?)",
+            "INSERT INTO turns (id,chat,prompt,files,badges,replaces) VALUES (?,?,?,?,?,?)",
             params![
                 req.turn,
                 req.chat,
                 req.prompt,
                 serde_json::to_string(&req.files).map_err(err)?,
-                serde_json::to_string(&req.badges).map_err(err)?
+                serde_json::to_string(&req.badges).map_err(err)?,
+                req.replaces,
             ],
         )
         .map_err(err)?;
         tx.commit().map_err(err)?;
-        Ok(Session { cwd, remote_id })
+        Ok(Session {
+            cwd,
+            remote_id,
+            context,
+        })
     }
 
     pub fn finish(&self, chat: &str, session: &Session, turn: &Turn) -> Result<(), String> {
@@ -437,6 +506,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn automatic_titles_normalize_spaces_and_limit_unicode_characters() {
+        let prefix = "🐝".repeat(36);
+        assert_eq!(suggested_title(&format!("{prefix} extra")), prefix);
+        assert_eq!(suggested_title("  Hello\n   Hive "), "Hello Hive");
+    }
+
+    #[test]
+    fn only_the_last_turn_can_be_revised_and_versions_survive_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().into()).unwrap();
+        let mut req = Request {
+            chat: Uuid::new_v4().to_string(),
+            turn: Uuid::new_v4().to_string(),
+            agent: Agent::Codex,
+            replaces: None,
+            project: None,
+            prompt: "Original question".into(),
+            files: vec![],
+            badges: vec![],
+            model: "".into(),
+            effort: "".into(),
+            plan: false,
+        };
+        let mut session = store.begin(&req).unwrap();
+        session.remote_id = Some("saved".into());
+        let mut original = store.history(&req.chat).unwrap().pop().unwrap();
+        original.blocks.push(Block::Text {
+            text: "partial".into(),
+        });
+        store.finish(&req.chat, &session, &original).unwrap();
+
+        req.replaces = Some(req.turn.clone());
+        req.turn = Uuid::new_v4().to_string();
+        req.prompt = "Use $docs".into();
+        req.badges.push(Badge {
+            from: 4,
+            to: 9,
+            kind: BadgeKind::Skill,
+        });
+        req.files = vec!["/tmp/new".into()];
+        let resumed = store.begin(&req).unwrap();
+        assert_eq!(resumed.remote_id, session.remote_id);
+        assert_eq!(store.library("").unwrap().chats[0].title, req.prompt);
+        let edited = req.turn.clone();
+        req.turn = Uuid::new_v4().to_string();
+        assert!(store.begin(&req).is_err());
+        store.edit(&req.chat, "rename", "Custom").unwrap();
+        req.replaces = Some(edited.clone());
+        req.prompt = "Another edit".into();
+        req.badges.clear();
+        store.begin(&req).unwrap();
+        drop(store);
+
+        let store = Store::open(temp.path().into()).unwrap();
+        let turns = store.history(&req.chat).unwrap();
+        assert_eq!(turns.len(), 3);
+        assert!(turns[0].stopped);
+        assert_eq!(turns[0].blocks.len(), 1);
+        assert_eq!(turns[1].replaces.as_ref(), Some(&original.id));
+        assert_eq!(turns[1].files, req.files);
+        assert_eq!(turns[1].badges.len(), 1);
+        assert_eq!(turns[2].replaces, Some(edited));
+        assert_eq!(store.library("").unwrap().chats[0].title, "Custom");
+    }
+
+    #[test]
     fn existing_turns_open_without_badges() {
         let root = tempfile::tempdir().unwrap();
         let db = Connection::open(root.path().join("workspace.sqlite3")).unwrap();
@@ -467,6 +602,7 @@ mod discovery_tests {
     fn turn() -> Turn {
         Turn {
             id: Uuid::new_v4().to_string(),
+            replaces: None,
             prompt: "Original question".into(),
             blocks: vec![Block::Text {
                 text: "Original reply".into(),
@@ -512,6 +648,7 @@ mod discovery_tests {
         assert_eq!(chats[0].title, "Custom title");
         assert!(!chats[0].external);
         let req = Request {
+            replaces: None,
             agent: Agent::Codex,
             project: Some(project.into()),
             chat: chat.clone(),
@@ -532,6 +669,18 @@ mod discovery_tests {
             .index_sessions(project, Agent::Codex, vec![summary()])
             .unwrap();
         assert!(store.library("").unwrap().chats.is_empty());
+    }
+
+    #[test]
+    fn only_new_projects_trigger_discovery_across_restarts() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path().into()).unwrap();
+        assert!(store.add_project("one").unwrap());
+        assert!(!store.add_project("one").unwrap());
+        drop(store);
+        let store = Store::open(root.path().into()).unwrap();
+        assert!(!store.add_project("one").unwrap());
+        assert!(store.add_project("two").unwrap());
     }
 
     #[test]

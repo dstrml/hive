@@ -88,7 +88,7 @@ impl Driver<'_> {
             return Err("Send files separately from Codex commands.".into());
         }
         self.initialize_codex().await?;
-        let mut text = req.text();
+        let mut text = req.text(self.session);
         let mut refs = completions::mentions(&req.prompt);
         let alias = req
             .prompt

@@ -17,6 +17,7 @@ fn windows_prefers_native_binaries_and_skips_unix_shims() {
 
 fn request(agent: Agent) -> Request {
     Request {
+        replaces: None,
         chat: Uuid::new_v4().to_string(),
         turn: Uuid::new_v4().to_string(),
         agent,
@@ -36,6 +37,7 @@ async fn exchange(req: Request, script: &str, resume: Option<&str>, allow: bool)
     let mut session = Session {
         cwd: env::temp_dir(),
         remote_id: resume.map(str::to_owned),
+        context: String::new(),
     };
     let (_stop, stopped) = oneshot::channel();
     let (replies, answers) = mpsc::channel(2);
@@ -119,6 +121,7 @@ async fn codex_search_updates_match_the_original_rows_in_the_stream_and_history(
     let mut session = Session {
         cwd: env::temp_dir(),
         remote_id: None,
+        context: String::new(),
     };
     let (_stop, stopped) = oneshot::channel();
     let (_tx, answers) = mpsc::channel(1);
@@ -210,6 +213,7 @@ async fn stop_cancels_a_waiting_turn() {
     let mut session = Session {
         cwd: env::temp_dir(),
         remote_id: None,
+        context: String::new(),
     };
     let (stop, stopped) = oneshot::channel();
     let stop = std::sync::Mutex::new(Some(stop));
@@ -234,6 +238,100 @@ async fn stop_cancels_a_waiting_turn() {
 }
 
 #[test]
+fn edited_requests_keep_command_syntax_and_mark_corrections_only_on_resume() {
+    let mut req = request(Agent::Codex);
+    let mut session = Session {
+        cwd: env::temp_dir(),
+        remote_id: None,
+        context: String::new(),
+    };
+    req.replaces = Some("original".into());
+    let original = req.text(&session);
+    assert!(original.starts_with("hello"));
+    session.remote_id = Some("saved".into());
+    let revised = req.text(&session);
+    assert!(revised.contains("revision"));
+    assert!(revised.ends_with(&original));
+    req.files.clear();
+    req.prompt = "/review inspect tests".into();
+    assert_eq!(req.text(&session), req.prompt);
+    req.agent = Agent::Claude;
+    req.prompt = "$project-skill x.rs".into();
+    assert_eq!(req.text(&session), req.prompt);
+}
+
+#[test]
+fn forks_copy_versions_and_continue_in_independent_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(temp.path().into()).unwrap();
+    let mut req = request(Agent::Codex);
+    let original = req.chat.clone();
+    let mut session = store.begin(&req).unwrap();
+    let stale = store.fork_source(&original).unwrap();
+    req.replaces = Some(req.turn.clone());
+    req.turn = Uuid::new_v4().to_string();
+    req.prompt = "$docs updated".into();
+    req.badges.push(Badge {
+        from: 0,
+        to: 5,
+        kind: BadgeKind::Skill,
+    });
+    store.begin(&req).unwrap();
+    session.remote_id = Some("source".into());
+    let mut reply = store.history(&original).unwrap().pop().unwrap();
+    reply.blocks = vec![Block::Text {
+        text: "latest reply".into(),
+    }];
+    reply.stopped = false;
+    store.finish(&original, &session, &reply).unwrap();
+    assert!(store.fork_chat(&original, stale, None).is_err());
+    let fork = |remote| store.fork_chat(&original, store.fork_source(&original).unwrap(), remote);
+    assert!(fork(Some("source".into())).is_err());
+    let native = fork(Some("branch".into())).unwrap();
+    let local = fork(None).unwrap();
+    assert_eq!(store.library("").unwrap().chats.len(), 3);
+    let copy = store.history(&native.id).unwrap();
+    assert_eq!(copy.len(), 2);
+    assert_ne!(copy[0].id, req.replaces.unwrap());
+    assert_ne!(copy[1].id, req.turn);
+    assert_eq!(copy[1].replaces.as_ref(), Some(&copy[0].id));
+    assert_eq!(copy[1].files, req.files);
+    assert_eq!(copy[1].badges, req.badges);
+    assert_eq!(copy[1].blocks.len(), 1);
+    let mut follow_up = request(Agent::Codex);
+    follow_up.chat = native.id;
+    let resumed = store.begin(&follow_up).unwrap();
+    assert_eq!(resumed.remote_id.as_deref(), Some("branch"));
+    assert!(resumed.context.is_empty());
+    assert_eq!(store.history(&original).unwrap().len(), 2);
+    assert_eq!(
+        store.fork_source(&original).unwrap().remote_id,
+        session.remote_id
+    );
+    store.edit(&original, "delete", "").unwrap();
+    drop(store);
+
+    let store = Store::open(temp.path().into()).unwrap();
+    let mut follow_up = request(Agent::Codex);
+    follow_up.chat = local.id;
+    let mut fresh = store.begin(&follow_up).unwrap();
+    assert_eq!(fresh.cwd, session.cwd);
+    assert!(fresh.remote_id.is_none());
+    assert!(fresh.context.contains("$docs updated"));
+    assert!(fresh.context.contains("latest reply"));
+    assert!(!fresh.context.contains("hello"));
+    assert!(follow_up.text(&fresh).contains(&fresh.context));
+    let latest = store.history(&follow_up.chat).unwrap().pop().unwrap();
+    assert_eq!(latest.prompt, "hello");
+    fresh.remote_id = Some("fresh".into());
+    store.finish(&follow_up.chat, &fresh, &latest).unwrap();
+    follow_up.turn = Uuid::new_v4().to_string();
+    let resumed = store.begin(&follow_up).unwrap();
+    assert!(resumed.context.is_empty());
+    assert_eq!(resumed.remote_id.as_deref(), Some("fresh"));
+}
+
+#[test]
 fn store_reopens_history_and_keeps_sessions_separate() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().to_path_buf();
@@ -254,6 +352,7 @@ fn store_reopens_history_and_keeps_sessions_separate() {
             &session,
             &Turn {
                 id: req.turn.clone(),
+                replaces: None,
                 prompt: req.prompt.clone(),
                 badges: req.badges.clone(),
                 files: req.files.clone(),

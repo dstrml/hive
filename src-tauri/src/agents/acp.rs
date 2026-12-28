@@ -9,6 +9,7 @@ impl Driver<'_> {
     }
 
     pub(super) async fn acp(&mut self, req: &Request) -> Result<(), String> {
+        let mut text = req.text(self.session);
         let init = self.initialize_acp().await?;
         let mut params = json!({"cwd":self.session.cwd,"mcpServers":[]});
         let method = match &self.session.remote_id {
@@ -60,7 +61,6 @@ impl Driver<'_> {
             }
         }
         let refs = completions::mentions(&req.prompt);
-        let mut text = req.text();
         if !refs.is_empty() {
             let skills = completions::local_skills(req.agent, &self.session.cwd).await?;
             text = completions::with_skills(text, &refs, &skills);

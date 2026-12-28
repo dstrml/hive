@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useUpdater } from "./updater"
 import { trimPrompt, type Badge } from "./badges"
 import { applyBlockEvent, type Block, type BlockEvent } from "./blocks"
+import { editDraft, emptyDraft, type Draft } from "./edits"
 import codex from "@lobehub/icons-static-svg/icons/codex-color.svg"
 import claude from "@lobehub/icons-static-svg/icons/claude-color.svg"
 import antigravity from "@lobehub/icons-static-svg/icons/antigravity-color.svg"
@@ -32,6 +33,7 @@ export type Chat = {
 export type Library = { chats: Chat[]; projects: string[] }
 export type Turn = {
   id: string
+  replaces: string | null
   prompt: string
   badges: Badge[]
   files: string[]
@@ -55,7 +57,6 @@ export type Running = {
   approval?: Approval
   stopping?: boolean
 }
-type Draft = { text: string; files: string[]; badges: Badge[] }
 type Page = { id: string | null; project: string | null; agent: Agent }
 export type Panel =
   | { type: "settings" | "search" }
@@ -63,7 +64,6 @@ export type Panel =
   | { type: "remove"; path: string }
 type AgentOptions = { model: string; modelName?: string; effort: string; plan: boolean }
 export type Theme = "system" | "light" | "dark"
-const emptyDraft: Draft = { text: "", files: [], badges: [] }
 const emptyOptions: AgentOptions = { model: "", effort: "", plan: false }
 const initialAgent = (localStorage.getItem("agent") || "codex") as Agent
 
@@ -94,6 +94,7 @@ export function useWorkspace() {
   const [scans, setScans] = useState<Record<string, { pending: boolean; failures: string[] }>>({})
   const scanRefresh = useRef<number | null>(null)
   const [runs, setRuns] = useState<Record<string, Running>>({})
+  const [forking, setForking] = useState<string | null>(null)
   const [git, setGit] = useState<{ project: string; branch: string } | null>(null)
   const [unread, setUnread] = useState<Set<string>>(new Set())
   const page = timeline.pages[timeline.index]
@@ -104,6 +105,11 @@ export function useWorkspace() {
   const draft = drafts[draftKey] ?? emptyDraft
   const running = id ? runs[id] : undefined
   const turns = id ? threads[id] : []
+  const lastTurn = turns?.at(-1)
+  const editableTurn =
+    running && !running.starting && !running.stopping && !draft.edit && running.id === lastTurn?.id
+      ? lastTurn
+      : undefined
   const loaded = !!turns
   const config = options[agent] ?? emptyOptions
   const input = useRef<EditorView | null>(null)
@@ -112,7 +118,7 @@ export function useWorkspace() {
   const libraryTicket = useRef(0)
   const error = useCallback((reason: unknown) => setToast(String(reason)), [])
   const updater = useUpdater(
-    Object.keys(runs).length > 0 || Object.values(drafts).some((d) => d.text.length > 0 || d.files.length > 0),
+    !!forking || Object.keys(runs).length > 0 || Object.values(drafts).some((d) => d.edit || d.text.length || d.files.length),
     error,
   )
   const focus = useCallback(() => requestAnimationFrame(() => input.current?.focus()), [])
@@ -128,8 +134,7 @@ export function useWorkspace() {
     setPaths(found)
     return found
   }, [])
-  async function scan(project: string, reportErrors = false) {
-    if (!desktop || scans[project]) return
+  async function scanNewProject(project: string) {
     setScans((old) => ({ ...old, [project]: { pending: true, failures: [] } }))
     try {
       const available = Object.keys(paths).length ? paths : await detect()
@@ -154,7 +159,6 @@ export function useWorkspace() {
         await refresh()
       }
       setScans((old) => ({ ...old, [project]: { pending: false, failures } }))
-      if (reportErrors && failures.length) error(failures.join("\n"))
     } catch (reason) {
       setScans((old) => ({ ...old, [project]: { pending: false, failures: [String(reason)] } }))
       error(reason)
@@ -247,6 +251,17 @@ export function useWorkspace() {
   function setDraft(patch: Partial<Draft>) {
     setDrafts((prev) => ({ ...prev, [draftKey]: { ...emptyDraft, ...prev[draftKey], ...patch } }))
   }
+  function editLast() {
+    if (!editableTurn || !id || !active.current.has(id)) return
+    stop()
+    setDraft(editDraft(editableTurn, draft))
+    focus()
+  }
+  function cancelEdit() {
+    if (!draft.edit) return
+    setDraft({ ...draft.edit.previous, edit: undefined })
+    focus()
+  }
   const addFiles = useCallback(
     (files: string[]) => {
       setDrafts((prev) => {
@@ -286,6 +301,21 @@ export function useWorkspace() {
   function selectChat(c: Chat) {
     visit({ id: c.id, project: c.project, agent: c.agent }, id === c.id)
   }
+  async function forkChat(source: Chat) {
+    if (forking || active.current.has(source.id)) return
+    setForking(source.id)
+    try {
+      const fork = await invoke<Chat>("fork_chat", { chat: source.id })
+      setLibrary((old) => ({ ...old, chats: [fork, ...old.chats.filter((c) => c.id !== fork.id)] }))
+      if (current.current === id) selectChat(fork)
+      else setToast("Created " + fork.title)
+      refresh().catch(error)
+    } catch (reason) {
+      error(reason)
+    } finally {
+      setForking(null)
+    }
+  }
   function move(offset: number) {
     setTimeline((old) => ({ ...old, index: Math.max(0, Math.min(old.index + offset, old.pages.length - 1)) }))
   }
@@ -296,10 +326,11 @@ export function useWorkspace() {
   async function addProject() {
     if (!requireDesktop()) return
     try {
-      const folder = await invoke<string | null>("pick_project")
+      const folder = await invoke<{ path: string; added: boolean } | null>("pick_project")
       if (folder) {
+        if (folder.added) void scanNewProject(folder.path)
         await refresh()
-        newChat(folder)
+        newChat(folder.path)
       }
     } catch (e) {
       error(e)
@@ -331,6 +362,11 @@ export function useWorkspace() {
       await invoke("edit_chat", { chat: c.id, action, title })
       if (action === "delete" || action === "hide") {
         forget((p) => p.id === c.id)
+        setDrafts((old) => {
+          const next = { ...old }
+          delete next[c.id]
+          return next
+        })
         setThreads((old) => {
           const next = { ...old }
           delete next[c.id]
@@ -338,12 +374,13 @@ export function useWorkspace() {
         })
       }
       await refresh()
-      setPanel(null)
+      setPanel((open) => open === panel ? null : open)
     } catch (e) {
       error(e)
     }
   }
   async function send(message = draft.text, files = draft.files, selection = draft.badges) {
+    if (id && id === forking) return error("Wait for the chat to finish forking.")
     const { prompt, badges } = trimPrompt(message, selection)
     if (!prompt || !requireDesktop() || !turns || (id && active.current.has(id))) return
     if (!paths[agent]) {
@@ -353,9 +390,12 @@ export function useWorkspace() {
     const chatId = id ?? crypto.randomUUID()
     const turnId = crypto.randomUUID()
     const startedAt = performance.now()
-    const turn: Turn = { id: turnId, prompt, badges, files, blocks: [], error: null, stopped: false }
+    const replaces = draft.edit?.id ?? null
+    if (replaces && replaces !== lastTurn?.id) return error("The last message has changed.")
+    const turn: Turn = { id: turnId, replaces, prompt, badges, files, blocks: [], error: null, stopped: false }
     active.current.add(chatId)
-    setDraft(emptyDraft)
+    if (draft.edit) cancelEdit()
+    else setDraft(emptyDraft)
     setRuns((old) => ({ ...old, [chatId]: { id: turnId, startedAt, starting: true } }))
     setThreads((old) => ({ ...old, [chatId]: [...turns, turn] }))
     if (!id) {
@@ -364,7 +404,7 @@ export function useWorkspace() {
         external: false,
         project,
         agent,
-        title: prompt.slice(0, 72),
+        title: Array.from(prompt.replace(/\s+/gu, " ")).slice(0, 36).join("").trimEnd(),
         pinned: false,
         updated: Date.now() / 1000,
       }
@@ -394,7 +434,7 @@ export function useWorkspace() {
     try {
       const { model, effort, plan } = config
       const final = await invoke<Turn>("send", {
-        request: { chat: chatId, turn: turnId, project, agent, prompt, badges, files, model, effort, plan },
+        request: { chat: chatId, turn: turnId, replaces, project, agent, prompt, badges, files, model, effort, plan },
         events,
       })
       updateTurn(() => final)
@@ -426,7 +466,6 @@ export function useWorkspace() {
   return {
     ...library,
     updater,
-    scan,
     scans,
     historyError: historyFailure?.chat === id ? historyFailure.message : null,
     retryHistory: () => retry((n) => n + 1),
@@ -446,6 +485,8 @@ export function useWorkspace() {
     move,
     newChat,
     selectChat,
+    forkChat,
+    forking,
     addProject,
     remove,
     edit,
@@ -456,6 +497,9 @@ export function useWorkspace() {
     id,
     draft,
     setDraft,
+    editableTurn,
+    editLast,
+    cancelEdit,
     input,
     focus,
     pickFiles,

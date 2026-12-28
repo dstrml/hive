@@ -1,12 +1,14 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Markdown, { defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
   ArrowDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   File,
   LoaderCircle,
+  Pencil,
   RotateCcw,
   SquareTerminal,
 } from "lucide-react"
@@ -17,7 +19,8 @@ import { Composer } from "./Composer"
 import { RunIndicator } from "./RunIndicator"
 import { ImageInLink, InlineImage, imageSource, localImageSource } from "./InlineImage"
 import { badgeLabel } from "./badges"
-import type { Tool } from "./blocks"
+import { groupVersions } from "./edits"
+import { groupToolSteps, toolLabel, type ToolGroup } from "./blocks"
 
 function Code({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLPreElement>(null)
@@ -86,33 +89,36 @@ const Prompt = memo(function Prompt({ prompt, badges }: Pick<Turn, "prompt" | "b
   )
 })
 
-function ToolStep({ tool }: { tool: Tool }) {
+function ToolStep({ tool }: { tool: ToolGroup }) {
   const label = (
     <>
       <SquareTerminal size={15} />
-      <span className="ellipsis">{tool.text}</span>
+      <span className="ellipsis">{toolLabel(tool)}</span>
     </>
   )
-  if (!tool.detail.trim()) return <div className="tool tool-label">{label}</div>
+  if (!tool.details.some((detail) => detail.trim())) return <div className="tool tool-label">{label}</div>
   return (
     <details className="tool">
       <summary className="tool-label">
         {label}
         <ChevronRight size={14} />
       </summary>
-      <pre>{tool.detail}</pre>
+      {tool.details.map((detail, i) => detail.trim() && <pre key={i}>{detail}</pre>)}
     </details>
   )
 }
 
-function Message({ turn, w }: { turn: Turn; w: Workspace }) {
+function Message({ versions, w }: { versions: Turn[]; w: Workspace }) {
+  const [index, setIndex] = useState(versions.length - 1)
+  const turn = versions[index]
   const active = w.running?.id === turn.id ? w.running : undefined
-  const response = turn.blocks
+  const blocks = useMemo(() => groupToolSteps(turn.blocks), [turn.blocks])
+  const response = blocks
     .filter((b) => b.kind === "text")
     .map((b) => b.text)
     .join("\n")
   return (
-    <article className="turn">
+    <article className="turn" key={turn.id}>
       <div className="user">
         {!!turn.files.length && (
           <div className="files">
@@ -134,10 +140,43 @@ function Message({ turn, w }: { turn: Turn; w: Workspace }) {
           </div>
         )}
         <Prompt prompt={turn.prompt} badges={turn.badges} />
-        <CopyButton value={turn.prompt} />
+        <div className="message-tools">
+          {versions.length > 1 && (
+            <div className="versions">
+              <button
+                className="icon"
+                title="Previous version"
+                disabled={index === 0}
+                onClick={() => setIndex(index - 1)}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span aria-live="polite">{index + 1} / {versions.length}</span>
+              <button
+                className="icon"
+                title="Next version"
+                disabled={index === versions.length - 1}
+                onClick={() => setIndex(index + 1)}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+          {turn.id === w.editableTurn?.id && (
+            <button
+              className="icon"
+              title="Stop and edit message"
+              aria-label="Stop and edit message"
+              onClick={w.editLast}
+            >
+              <Pencil size={14} />
+            </button>
+          )}
+          <CopyButton value={turn.prompt} />
+        </div>
       </div>
       <div className="response">
-        {turn.blocks.map((block, i) =>
+        {blocks.map((block, i) =>
           block.kind === "text" ? (
             <RichText key={i} text={block.text} turn={turn.id} error={w.error} />
           ) : (
@@ -155,7 +194,7 @@ function Message({ turn, w }: { turn: Turn; w: Workspace }) {
         {!active && (
           <div className="reply-tools">
             {!!response && <CopyButton value={response.trim()} />}
-            {(turn.error || turn.stopped) && !w.running && (
+            {(turn.error || turn.stopped) && !w.running && !w.draft.edit && index === versions.length - 1 && (
               <button onClick={() => w.send(turn.prompt, turn.files, turn.badges)}>
                 <RotateCcw size={13} />
                 Retry
@@ -169,6 +208,7 @@ function Message({ turn, w }: { turn: Turn; w: Workspace }) {
 }
 
 export function Conversation({ w }: { w: Workspace }) {
+  const messages = useMemo(() => groupVersions(w.turns ?? []), [w.turns])
   const ref = useRef<HTMLDivElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -221,8 +261,8 @@ export function Conversation({ w }: { w: Workspace }) {
                 Loading conversation…
               </div>
             ))}
-          {w.turns?.map((turn) => (
-            <Message key={turn.id} turn={turn} w={w} />
+          {messages.map((versions) => (
+            <Message key={versions.at(-1)!.id} versions={versions} w={w} />
           ))}
         </div>
       </div>

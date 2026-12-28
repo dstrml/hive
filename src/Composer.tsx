@@ -12,6 +12,7 @@ import {
   GitBranch,
   HardDrive,
   ListChecks,
+  Pencil,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -337,13 +338,27 @@ export function Composer({ w }: { w: Workspace }) {
   const completions = useCompletions(w)
   return (
     <div className="composer-wrap">
-      {running?.approval && <RequestCard w={w} request={running.approval} key={running.approval.id} />}
+      {running?.approval && !running.stopping && (
+        <RequestCard w={w} request={running.approval} key={running.approval.id} />
+      )}
       <div
         className="composer"
         onClick={(e) => {
           if (e.target === e.currentTarget) input.current?.focus()
         }}
       >
+        {draft.edit && (
+          <div
+            className="edit-bar"
+            title="The agent receives your correction in the same chat. Existing file changes are kept."
+          >
+            <Pencil size={13} />
+            <span>Editing last message</span>
+            <button className="end" title="Cancel edit (Esc)" onClick={w.cancelEdit}>
+              Cancel
+            </button>
+          </div>
+        )}
         {!!draft.files.length && (
           <div className="files">
             {draft.files.map((path) => (
@@ -361,7 +376,7 @@ export function Composer({ w }: { w: Workspace }) {
             ))}
           </div>
         )}
-        <PromptInput w={w} completions={completions} />
+        <PromptInput key={draft.edit?.id} w={w} completions={completions} />
         {completions.menu}
         <div className="composer-actions">
           {voice.active ? (
@@ -419,7 +434,7 @@ export function Composer({ w }: { w: Workspace }) {
           ) : (
             <button
               className="send"
-              title="Send (Enter)"
+              title={draft.edit ? "Send edit (Enter)" : "Send (Enter)"}
               disabled={voice.active || !draft.text.trim() || !w.turns}
               onClick={completions.submit}
             >

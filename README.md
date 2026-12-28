@@ -18,7 +18,7 @@ If an agent is missing, open **Settings → Local agents → Refresh**. For a cu
 
 Each chat keeps its original agent, working folder, and session ID. Choosing another agent starts a new chat. You can run several chats at once. Agents working in the same folder can see and change the same files.
 
-Projects start collapsed. The first time you expand a folder, Hive looks for existing agent chats there. A history icon marks discovered chats. Use **Refresh chats** to check again or Ctrl+K (⌘K on Mac) to search by title.
+Hive checks for existing agent chats once when you add a project. Projects start collapsed. Expanding a folder shows saved results, with a history icon next to discovered chats. Use Ctrl+K (⌘K on Mac) to search by title.
 
 Opening a discovered chat saves a copy of its visible messages in Hive. Follow-ups use the original agent session. Messages added in another app after import won’t appear in the saved copy.
 

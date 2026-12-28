@@ -5,6 +5,7 @@ mod agents;
 mod dictation;
 mod images;
 mod store;
+mod terminal;
 mod updater;
 
 use agents::{AGENTS, Answer, Event, Output, Request};
@@ -19,6 +20,7 @@ use tokio::sync::{mpsc, oneshot};
 struct Control {
     agent: agents::Agent,
     project: Option<String>,
+    started: i64,
     stop: Option<oneshot::Sender<()>>,
     answers: mpsc::Sender<Answer>,
 }
@@ -85,26 +87,56 @@ async fn discover_sessions(
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     let _slot = SLOTS.acquire().await.map_err(err)?;
     let cwd = store.directory(Some(&project), "")?;
-    let sessions = agents::history::list(agent, cwd).await?;
-    if runs
+    let mut sessions = agents::history::list(agent, cwd).await?;
+    let first_active = runs
         .0
         .lock()
         .map_err(err)?
         .values()
-        .any(|r| r.agent == agent && r.project.as_ref() == Some(&project))
-    {
-        return Ok(());
+        .filter(|r| r.agent == agent && r.project.as_ref() == Some(&project))
+        .map(|r| r.started)
+        .min();
+    if let Some(started) = first_active {
+        sessions.retain(|session| session.updated < started);
     }
     store.index_sessions(&project, agent, sessions)
 }
 
+async fn import_session(store: &Store, chat: &str) -> Result<(), String> {
+    if let Some(saved) = store.pending(chat)? {
+        let cwd = store.directory(Some(&saved.project), chat)?;
+        let turns = agents::history::load(saved.agent, cwd, saved.remote_id).await?;
+        store.import(chat, &turns)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn fork_chat(
+    store: State<'_, Store>,
+    runs: State<'_, Runs>,
+    chat: String,
+) -> Result<store::Chat, String> {
+    import_session(&store, &chat).await?;
+    let source = {
+        let active = runs.0.lock().map_err(err)?;
+        if active.contains_key(&chat) {
+            return Err("Wait for this turn to finish before forking.".into());
+        }
+        store.fork_source(&chat)?
+    };
+    let remote = if let Some(id) = &source.remote_id {
+        let cwd = store.directory(source.project.as_deref(), &chat)?;
+        agents::history::fork(source.agent, cwd, id).await?
+    } else {
+        None
+    };
+    store.fork_chat(&chat, source, remote)
+}
+
 #[tauri::command]
 async fn history(store: State<'_, Store>, chat: String) -> Result<Vec<Turn>, String> {
-    if let Some(saved) = store.pending(&chat)? {
-        let cwd = store.directory(Some(&saved.project), &chat)?;
-        let turns = agents::history::load(saved.agent, cwd, saved.remote_id).await?;
-        store.import(&chat, &turns)?;
-    }
+    import_session(&store, &chat).await?;
     let turns = store.history(&chat)?;
     if turns.is_empty() {
         return Err("This chat is no longer available.".into());
@@ -112,8 +144,17 @@ async fn history(store: State<'_, Store>, chat: String) -> Result<Vec<Turn>, Str
     Ok(turns)
 }
 
+#[derive(serde::Serialize)]
+struct PickedProject {
+    path: String,
+    added: bool,
+}
+
 #[tauri::command]
-async fn pick_project(app: AppHandle, store: State<'_, Store>) -> Result<Option<String>, String> {
+async fn pick_project(
+    app: AppHandle,
+    store: State<'_, Store>,
+) -> Result<Option<PickedProject>, String> {
     let Some(folder) = app
         .dialog()
         .file()
@@ -126,8 +167,8 @@ async fn pick_project(app: AppHandle, store: State<'_, Store>) -> Result<Option<
         .map_err(err)?
         .to_string_lossy()
         .into_owned();
-    store.add_project(&path)?;
-    Ok(Some(path))
+    let added = store.add_project(&path)?;
+    Ok(Some(PickedProject { path, added }))
 }
 
 #[tauri::command]
@@ -162,6 +203,16 @@ async fn open_folder(
     app.opener()
         .open_path(directory.to_string_lossy(), None::<&str>)
         .map_err(err)
+}
+
+#[tauri::command]
+async fn open_terminal(
+    store: State<'_, Store>,
+    project: Option<String>,
+    chat: String,
+) -> Result<(), String> {
+    let directory = store.directory(project.as_deref(), &chat)?;
+    terminal::open(&directory).map_err(|e| format!("Could not open a terminal. {e}"))
 }
 
 #[tauri::command]
@@ -229,6 +280,7 @@ async fn send(
             Control {
                 project: request.project.clone(),
                 agent: request.agent,
+                started: time::OffsetDateTime::now_utc().unix_timestamp(),
                 stop: Some(stop),
                 answers,
             },
@@ -250,6 +302,7 @@ async fn send(
         });
         let turn = Turn {
             id: request.turn,
+            replaces: request.replaces,
             prompt: request.prompt,
             badges: request.badges,
             files: request.files,
@@ -328,10 +381,12 @@ fn main() {
             library,
             discover_sessions,
             history,
+            fork_chat,
             pick_project,
             remove_project,
             pick_files,
             open_folder,
+            open_terminal,
             open_link,
             branch,
             edit_chat,

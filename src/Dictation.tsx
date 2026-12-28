@@ -170,7 +170,7 @@ export function useDictation(w: Workspace) {
       window.removeEventListener("pagehide", cancel)
       cancel()
     }
-  }, [id, project, agent, panel, stop])
+  }, [id, project, agent, panel, stop, w.draft.edit?.id])
 
   useEffect(() => {
     if (ready === undefined || panel) return

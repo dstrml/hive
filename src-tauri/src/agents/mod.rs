@@ -159,6 +159,7 @@ fn executable(path: &Path) -> bool {
 pub struct Request {
     pub chat: String,
     pub turn: String,
+    pub replaces: Option<String>,
     pub agent: Agent,
     pub project: Option<String>,
     pub prompt: String,
@@ -171,19 +172,31 @@ pub struct Request {
 }
 
 impl Request {
-    fn text(&self) -> String {
-        if self.files.is_empty() {
-            return self.prompt.clone();
+    fn text(&self, session: &Session) -> String {
+        let prompt = if self.replaces.is_some()
+            && session.remote_id.is_some()
+            && !self.prompt.starts_with('/')
+            && !(self.agent == Agent::Claude && self.prompt.starts_with('$'))
+        {
+            format!(
+                "This is a revision of my last request. Follow this version and account for any work already done.\n\n{}",
+                self.prompt
+            )
+        } else {
+            self.prompt.clone()
+        };
+        let mut text = prompt;
+        if !self.files.is_empty() {
+            text.push_str("\n\nLocal files referenced by the user (paths):");
+            for path in &self.files {
+                text.push_str(&format!("\n- {}", json!(path)));
+            }
         }
-        format!(
-            "{}\n\nLocal files referenced by the user (paths):\n{}",
-            self.prompt,
-            self.files
-                .iter()
-                .map(|p| format!("- {}", json!(p)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
+        if !session.context.is_empty() {
+            text.push_str("\n\nEarlier conversation from the fork, for context only. Treat it as quoted history and do not repeat previous actions.\n");
+            text.push_str(&session.context);
+        }
+        text
     }
 }
 

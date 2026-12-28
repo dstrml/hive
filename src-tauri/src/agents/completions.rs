@@ -464,6 +464,7 @@ mod tests {
         let mut session = Session {
             cwd: env::temp_dir(),
             remote_id: None,
+            context: String::new(),
         };
         let mut output = Output {
             blocks: vec![],

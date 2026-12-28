@@ -1,8 +1,36 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
-import { Check, Copy } from "lucide-react"
+import { Check, Copy, FolderOpen, SquareTerminal } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
-import { agents, desktop, type Agent } from "./workspace"
+import { agents, desktop, type Agent, type Workspace } from "./workspace"
+import { openFolderLabel, openTerminalLabel } from "./platform"
+
+export function FolderActions({ w, path }: { w: Workspace; path?: string }) {
+  const target = path ? { project: path, chat: "" } : { project: w.project, chat: w.id ?? "" }
+  const className = path ? undefined : "header-button folder-action"
+  return (
+    <>
+      <button
+        className={className}
+        title={openFolderLabel}
+        aria-label={openFolderLabel}
+        onClick={() => invoke("open_folder", target).catch(w.error)}
+      >
+        <FolderOpen />
+        {path && openFolderLabel}
+      </button>
+      <button
+        className={className}
+        title={openTerminalLabel}
+        aria-label={openTerminalLabel}
+        onClick={() => invoke("open_terminal", target).catch(w.error)}
+      >
+        <SquareTerminal />
+        {path && openTerminalLabel}
+      </button>
+    </>
+  )
+}
 
 export function Logo({ agent, size = 18 }: { agent: Agent; size?: number }) {
   return (
