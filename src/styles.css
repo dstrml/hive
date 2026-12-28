@@ -52,9 +52,9 @@
 
 * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
 input:is(:not([type]), [type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]),
-textarea, .tool pre, .turn-error,
-:where([contenteditable=true], .bubble, .markdown),
-:where([contenteditable=true], .bubble, .markdown) * {
+textarea,
+:where([contenteditable=true], [data-message-text]),
+:where([contenteditable=true], [data-message-text]) * {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -408,6 +408,10 @@ span.context { cursor: default; }
 .messages { flex: 1; overflow-y: auto; min-height: 0; padding: 0 var(--gutter); overflow-anchor: none; }
 .transcript, .dock { margin: 0 auto; width: min(100%, var(--content)); min-width: 0; }
 .transcript { padding: 24px 4px 30px; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
+@supports selector(::highlight(message-text)) {
+  .transcript::selection, .transcript *::selection { background-color: transparent; }
+  ::highlight(message-text) { background-color: #4093ff59; }
+}
 .dock { width: min(calc(100% - var(--gutter) * 2), var(--content)); position: relative; padding: 8px 0 16px; }
 .jump { position: absolute; top: -37px; left: calc(50% - 16px); border-radius: 100%; width: 33px; height: 33px; background: var(--float); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .jump:enabled:hover { background: var(--soft); }

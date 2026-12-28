@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Removed Select All throughout Hive. You can still select text manually in text fields and chat messages.
+- Removed Select All throughout Hive. Manual selection stays within one text field or chat message and highlights only the selected text.
 
 ## 0.1.1 - 2026-12-28
 

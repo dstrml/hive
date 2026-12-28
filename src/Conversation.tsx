@@ -38,7 +38,7 @@ type RichTextProps = { text: string; turn: string; error: Workspace["error"] }
 
 const RichText = memo(function RichText({ text, turn, error }: RichTextProps) {
   return (
-    <div className="markdown">
+    <div className="markdown" data-message-text>
       <Markdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url, key) => (key === "src" ? imageSource(url, turn) : defaultUrlTransform(url))}
@@ -82,7 +82,7 @@ const Prompt = memo(function Prompt({ prompt, badges }: Pick<Turn, "prompt" | "b
     cursor = to
   }
   return (
-    <div className="bubble">
+    <div className="bubble" data-message-text>
       {parts}
       {prompt.slice(cursor)}
     </div>
@@ -103,7 +103,7 @@ function ToolStep({ tool }: { tool: ToolGroup }) {
         {label}
         <ChevronRight size={14} />
       </summary>
-      {tool.details.map((detail, i) => detail.trim() && <pre key={i}>{detail}</pre>)}
+      {tool.details.map((detail, i) => detail.trim() && <pre key={i} data-message-text>{detail}</pre>)}
     </details>
   )
 }
@@ -186,7 +186,7 @@ function Message({ versions, w }: { versions: Turn[]; w: Workspace }) {
         {active && <RunIndicator run={active} />}
         {turn.stopped && <span className="status">Stopped</span>}
         {turn.error && (
-          <div className="turn-error">
+          <div className="turn-error" data-message-text>
             <CircleAlert size={16} />
             <span>{turn.error}</span>
           </div>
