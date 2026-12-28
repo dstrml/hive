@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-28
+
 - Use **Fork chat** to continue a conversation separately.
 - Edit your last message while the turn is running.
 - Click a chat title to rename it. Press Enter to save or Esc to cancel.
