@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix images and file links that failed to load with extended Windows drive paths.
+
 ## 0.2.0 - 2026-12-31
 
 - Render local file links in agent responses.

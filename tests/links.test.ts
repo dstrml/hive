@@ -31,6 +31,15 @@ test("Markdown file links preserve relative paths and decode absolute paths once
   expect(markdownPath("file:///C:/output/sample.zip")).toBe("C:/output/sample.zip")
 })
 
+test("extended Windows drive paths survive Markdown and URL decoding", () => {
+  const file = "\\\\?\\C:\\output\\sample.png"
+  expect(markdownPath(file)).toBe(file)
+  expect(markdownPath(encodeURIComponent(file))).toBe(file)
+  expect(localFilePath(file + "?v=2#preview")).toBe(file)
+  expect(markdownPath("\\\\?\\UNC\\server\\share\\image.png")).toBeUndefined()
+  expect(localFilePath("\\\\.\\PhysicalDrive0")).toBeUndefined()
+})
+
 test("web links, remote hosts, unsupported schemes and malformed paths are never local files", () => {
   expect(linkSource("https://example.com")).toBe("https://example.com")
   for (const url of [

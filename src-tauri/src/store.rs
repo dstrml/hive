@@ -3,7 +3,10 @@ mod forks;
 use crate::agents::{Agent, Block, Request, history::Summary};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::{Component, Path, PathBuf, Prefix},
+    sync::Mutex,
+};
 use uuid::Uuid;
 
 pub struct Store {
@@ -64,6 +67,20 @@ pub struct Session {
     pub cwd: PathBuf,
     pub remote_id: Option<String>,
     pub context: String,
+}
+
+fn is_local_path(source: &str) -> bool {
+    match source.as_bytes() {
+        [] => false,
+        [b'/' | b'\\', b'/' | b'\\', ..] => {
+            let path = Path::new(source);
+            let Some(Component::Prefix(prefix)) = path.components().next() else {
+                return false;
+            };
+            path.is_absolute() && matches!(prefix.kind(), Prefix::VerbatimDisk(_))
+        }
+        _ => true,
+    }
 }
 
 fn suggested_title(prompt: &str) -> String {
@@ -360,7 +377,7 @@ impl Store {
     }
 
     pub fn turn_path(&self, turn: &str, source: &str) -> Result<PathBuf, String> {
-        if matches!(source.as_bytes(), [] | [b'/' | b'\\', b'/' | b'\\', ..]) {
+        if !is_local_path(source) {
             return Err("Expected a local path.".into());
         }
         let (chat, project, attached): (String, Option<String>, bool) = self.db.lock().map_err(err)?
@@ -370,7 +387,7 @@ impl Store {
                 params![turn, source],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             ).map_err(err)?;
-        let source = std::path::Path::new(source);
+        let source = Path::new(source);
         if attached && source.is_absolute() && !source.is_symlink() {
             return source.canonicalize().map_err(err);
         }
@@ -513,6 +530,23 @@ pub fn err(e: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_paths_exclude_network_shares_and_devices() {
+        assert!(is_local_path("output/image.png"));
+        assert!(is_local_path(r"C:\output\image.png"));
+        assert_eq!(is_local_path(r"\\?\C:\output\image.png"), cfg!(windows));
+        for path in [
+            "",
+            "//server/share",
+            r"\\server\share",
+            r"\\?\UNC\server\share",
+            r"\\.\PhysicalDrive0",
+            r"\\?\GLOBALROOT\Device",
+        ] {
+            assert!(!is_local_path(path), "{path}");
+        }
+    }
 
     #[test]
     fn automatic_titles_normalize_spaces_and_limit_unicode_characters() {
