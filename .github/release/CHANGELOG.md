@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-31
+
 - Render local file links in agent responses.
 - Add Claude & Codex permission modes.
 - Fix text selection.
