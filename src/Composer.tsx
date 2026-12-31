@@ -265,8 +265,25 @@ function ModelPicker({ w, buttonRef }: PickerProps) {
 
 type PermissionChoice = { mode: Permission; label: string; icon: typeof ShieldCheck; note?: string }
 const standard: PermissionChoice = { mode: "default", label: "Default permissions", icon: ShieldCheck }
+const dontAsk: PermissionChoice = {
+  mode: "dontAsk",
+  label: "Don’t ask",
+  icon: ShieldOff,
+  note: "Deny actions that would need approval.",
+}
 const permissions: Record<Agent, PermissionChoice[]> = {
-  codex: [standard, { mode: "plan", label: "Read-only", icon: ShieldHalf }],
+  codex: [
+    { ...standard, note: "Allow workspace edits. Ask for extra access." },
+    { mode: "plan", label: "Read-only", icon: ShieldHalf, note: "Inspect files. Ask before making changes." },
+    { mode: "auto", label: "Auto-review", icon: Sparkles, note: "Let Codex review requests for extra access." },
+    dontAsk,
+    {
+      mode: "bypassPermissions",
+      label: "Full access",
+      icon: ShieldAlert,
+      note: "Disable the sandbox and approval prompts for this chat. Use only in an isolated environment.",
+    },
+  ],
   antigravity: [standard],
   opencode: [standard],
   claude: [
@@ -274,7 +291,7 @@ const permissions: Record<Agent, PermissionChoice[]> = {
     { mode: "acceptEdits", label: "Accept edits", icon: Pencil, note: "Allow local edits and routine file operations." },
     { mode: "auto", label: "Auto", icon: Sparkles, note: "Claude reviews actions on supported models." },
     { mode: "plan", label: "Plan mode", icon: ListChecks, note: "Explore and propose changes first." },
-    { mode: "dontAsk", label: "Don’t ask", icon: ShieldOff, note: "Deny actions that would need approval." },
+    dontAsk,
     {
       mode: "bypassPermissions",
       label: "Bypass permissions",
@@ -316,12 +333,8 @@ function Permissions({ w, buttonRef }: PickerProps) {
       ))}
       {w.running ? (
         <p className="menu-note">Changes apply to your next message.</p>
-      ) : w.agent !== "claude" && (
-        <p className="menu-note">
-          {w.agent === "codex" && w.permission === "default"
-            ? "Codex can edit files in this workspace. Additional access requires approval."
-            : "The CLI controls access. Requests for approval appear in this chat."}
-        </p>
+      ) : !selected.note && (
+        <p className="menu-note">The CLI controls access. Requests for approval appear in this chat.</p>
       )}
     </Menu>
   )

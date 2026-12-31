@@ -216,6 +216,17 @@ async fn open_terminal(
 }
 
 #[tauri::command]
+async fn reveal_chat_file(
+    app: AppHandle,
+    store: State<'_, Store>,
+    turn: String,
+    path: String,
+) -> Result<(), String> {
+    let file = store.turn_path(&turn, &path)?;
+    app.opener().reveal_item_in_dir(file).map_err(err)
+}
+
+#[tauri::command]
 async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     let url = tauri::Url::parse(&url).map_err(err)?;
     if !matches!(url.scheme(), "https" | "http") {
@@ -404,6 +415,7 @@ fn main() {
             pick_files,
             open_folder,
             open_terminal,
+            reveal_chat_file,
             open_link,
             branch,
             edit_chat,

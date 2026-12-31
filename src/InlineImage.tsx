@@ -2,6 +2,7 @@ import { convertFileSrc, isTauri } from "@tauri-apps/api/core"
 import { ImageOff, X } from "lucide-react"
 import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { localFilePath } from "./links"
 
 export const ImageInLink = createContext(false)
 
@@ -13,23 +14,16 @@ export function localImageSource(path: string, turn: string) {
 export function imageSource(source: string, turn: string) {
   if (!source) return ""
   if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)(?:;base64)?,/i.test(source)) return source
-  try {
-    if (/^(?:https:)?\/\//i.test(source)) {
+  if (/^(?:https:)?\/\//i.test(source)) {
+    try {
       const url = new URL(source.startsWith("//") ? "https:" + source : source)
       return url.username || url.password ? "" : url.href
-    }
-    let path = source.split(/[?#]/, 1)[0]
-    if (/^file:\/\//i.test(path)) {
-      const file = new URL(path)
-      if (file.hostname) return ""
-      path = file.pathname.replace(/^\/([a-z]:\/)/i, "$1")
-    } else if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) {
+    } catch {
       return ""
     }
-    return localImageSource(decodeURIComponent(path), turn)
-  } catch {
-    return ""
   }
+  const path = localFilePath(source)
+  return path ? localImageSource(path, turn) : ""
 }
 
 function ImagePreview({ src, alt, close }: { src: string; alt: string; close: () => void }) {

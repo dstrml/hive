@@ -12,7 +12,7 @@ fn read_image(store: &Store, uri: &Uri) -> Option<(String, Vec<u8>)> {
     let url = Url::parse(&uri.to_string()).ok()?;
     let turn = url.path().strip_prefix('/')?;
     let (_, source) = url.query_pairs().find(|(key, _)| key == "path")?;
-    let path = store.image_path(turn, &source).ok()?;
+    let path = store.turn_path(turn, &source).ok()?;
     let metadata = path.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
         return None;

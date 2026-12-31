@@ -101,6 +101,25 @@ impl Driver<'_> {
     }
 
     pub(super) async fn codex(&mut self, req: &Request) -> Result<(), String> {
+        let (sandbox, sandbox_type) = match req.permission {
+            Permission::Plan => ("read-only", "readOnly"),
+            Permission::BypassPermissions => ("danger-full-access", "dangerFullAccess"),
+            Permission::Default | Permission::Auto | Permission::DontAsk => {
+                ("workspace-write", "workspaceWrite")
+            }
+            Permission::AcceptEdits => {
+                return Err("Accept edits is only available for Claude.".into());
+            }
+        };
+        let approval_policy = match req.permission {
+            Permission::DontAsk | Permission::BypassPermissions => "never",
+            _ => "on-request",
+        };
+        let reviewer = if req.permission == Permission::Auto {
+            "auto_review"
+        } else {
+            "user"
+        };
         let native = native_command(&req.prompt)?;
         let compact = matches!(&native, Some(("thread/compact/start", _)));
         if compact && self.session.remote_id.is_none() {
@@ -142,9 +161,9 @@ impl Driver<'_> {
         let mut start = json!({
             "cwd":self.session.cwd,
             "config":{"features.default_mode_request_user_input":true},
-            "approvalPolicy":"on-request",
-            "approvalsReviewer":"user",
-            "sandbox": if req.permission == Permission::Plan { "read-only" } else { "workspace-write" },
+            "approvalPolicy":approval_policy,
+            "approvalsReviewer":reviewer,
+            "sandbox":sandbox,
         });
         if !req.model.is_empty() {
             start["model"] = json!(req.model);
@@ -178,8 +197,9 @@ impl Driver<'_> {
                         "kind":"application",
                         "value":"When you need the user to choose between options, use the available request_user_input or request_user_input_async tool and wait for their answer before continuing."
                     }},
-                    "approvalPolicy":"on-request", "approvalsReviewer":"user",
-                    "sandboxPolicy":{"type": if req.permission == Permission::Plan { "readOnly" } else { "workspaceWrite" }},
+                    "approvalPolicy":approval_policy,
+                    "approvalsReviewer":reviewer,
+                    "sandboxPolicy":{"type":sandbox_type},
                 }),
             )
         });

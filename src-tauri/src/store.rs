@@ -359,7 +359,10 @@ impl Store {
         Ok(path)
     }
 
-    pub fn image_path(&self, turn: &str, source: &str) -> Result<PathBuf, String> {
+    pub fn turn_path(&self, turn: &str, source: &str) -> Result<PathBuf, String> {
+        if matches!(source.as_bytes(), [] | [b'/' | b'\\', b'/' | b'\\', ..]) {
+            return Err("Expected a local path.".into());
+        }
         let (chat, project, attached): (String, Option<String>, bool) = self.db.lock().map_err(err)?
             .query_row(
                 "SELECT chats.id, project, EXISTS(SELECT 1 FROM json_each(turns.files) WHERE value=?2)
@@ -375,9 +378,15 @@ impl Store {
             .directory(project.as_deref(), &chat)?
             .canonicalize()
             .map_err(err)?;
-        let path = root.join(source).canonicalize().map_err(err)?;
+        let path = root
+            .join(source)
+            .canonicalize()
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => "The linked file could not be found.".to_owned(),
+                _ => err(e),
+            })?;
         if !path.starts_with(&root) {
-            return Err("Image is outside this chat's folder.".into());
+            return Err("This file is outside the chat’s folder.".into());
         }
         Ok(path)
     }

@@ -299,7 +299,7 @@ export function useWorkspace() {
   }
   function setPermission(mode: Permission) {
     if (mode === "bypassPermissions") {
-      if (agent === "claude") setBypassPage(page)
+      if (agent === "claude" || agent === "codex") setBypassPage(page)
       return
     }
     setBypassPage(null)

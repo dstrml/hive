@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import Markdown, { defaultUrlTransform } from "react-markdown"
+import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
   ArrowDown,
@@ -18,6 +18,8 @@ import { CopyButton } from "./controls"
 import { Composer } from "./Composer"
 import { RunIndicator } from "./RunIndicator"
 import { ImageInLink, InlineImage, imageSource, localImageSource } from "./InlineImage"
+import { linkSource, localFilePath } from "./links"
+import { revealFileLabel } from "./platform"
 import { badgeLabel } from "./badges"
 import { groupVersions } from "./edits"
 import { groupToolSteps, toolLabel, type ToolGroup } from "./blocks"
@@ -41,24 +43,28 @@ const RichText = memo(function RichText({ text, turn, error }: RichTextProps) {
     <div className="markdown" data-message-text>
       <Markdown
         remarkPlugins={[remarkGfm]}
-        urlTransform={(url, key) => (key === "src" ? imageSource(url, turn) : defaultUrlTransform(url))}
+        urlTransform={(url, key) => (key === "src" ? imageSource(url, turn) : linkSource(url))}
         components={{
           pre: ({ children }) => <Code>{children}</Code>,
           img: InlineImage,
-          a: ({ href, children }) =>
-            href && /^https?:\/\//i.test(href) ? (
+          a: ({ href = "", children, title }) => {
+            const web = /^https?:\/\//i.test(href)
+            const path = web ? undefined : localFilePath(href)
+            if (!web && !path) return <span>{children}</span>
+            return (
               <a
-                href={href}
+                href={web ? href : "#"}
+                title={path ? revealFileLabel + " · " + path : title}
                 onClick={(e) => {
                   e.preventDefault()
-                  invoke("open_link", { url: href }).catch(error)
+                  if (path) invoke("reveal_chat_file", { turn, path }).catch(error)
+                  else invoke("open_link", { url: href }).catch(error)
                 }}
               >
                 <ImageInLink.Provider value={true}>{children}</ImageInLink.Provider>
               </a>
-            ) : (
-              <span>{children}</span>
-            ),
+            )
+          },
         }}
       >
         {text}

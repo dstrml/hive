@@ -101,6 +101,48 @@ async fn exchange(req: Request, script: &str, resume: Option<&str>, allow: bool)
 }
 
 #[tokio::test]
+async fn codex_applies_permissions_to_new_and_resumed_threads_and_their_turns() {
+    let workspace = ("workspace-write", "workspaceWrite");
+    for (mode, (sandbox, policy_type), approval, reviewer) in [
+        ("default", workspace, "on-request", "user"),
+        ("plan", ("read-only", "readOnly"), "on-request", "user"),
+        ("auto", workspace, "on-request", "auto_review"),
+        ("dontAsk", workspace, "never", "user"),
+        (
+            "bypassPermissions",
+            ("danger-full-access", "dangerFullAccess"),
+            "never",
+            "user",
+        ),
+    ] {
+        for (resume, method) in [(None, "thread/start"), (Some("saved"), "thread/resume")] {
+            let mut req = request(Agent::Codex);
+            req.permission = serde_json::from_value(json!(mode)).unwrap();
+            let script = format!(
+                r#"
+                read -r init
+                echo '{{"id":1,"result":{{}}}}'
+                read -r ready
+                read -r thread
+                case "$thread" in *'"method":"{method}"'*) ;; *) exit 1;; esac
+                case "$thread" in *'"sandbox":"{sandbox}"'*) ;; *) exit 1;; esac
+                echo '{{"id":2,"result":{{"thread":{{"id":"saved"}}}}}}'
+                read -r turn
+                case "$turn" in *'"sandboxPolicy":{{"type":"{policy_type}"}}'*) ;; *) exit 1;; esac
+                for request in "$thread" "$turn"; do
+                    case "$request" in *'"approvalPolicy":"{approval}"'*) ;; *) exit 1;; esac
+                    case "$request" in *'"approvalsReviewer":"{reviewer}"'*) ;; *) exit 1;; esac
+                done
+                echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"Hello world"}}}}}}'
+                echo '{{"method":"turn/completed","params":{{"turn":{{"status":"completed"}}}}}}'
+            "#
+            );
+            exchange(req, &script, resume, false).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn codex_handles_early_delta_and_permission_denial() {
     exchange(request(Agent::Codex),r#"
         read -r init
@@ -383,6 +425,30 @@ fn edited_requests_keep_command_syntax_and_mark_corrections_only_on_resume() {
     req.agent = Agent::Claude;
     req.prompt = "$project-skill x.rs".into();
     assert_eq!(req.text(&session), req.prompt);
+}
+
+#[test]
+fn file_links_resolve_inside_the_originating_chat() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(temp.path().join("Application Support")).unwrap();
+    let req = request(Agent::Codex);
+    let session = store.begin(&req).unwrap();
+    let output = session.cwd.join("output");
+    std::fs::create_dir(&output).unwrap();
+    let file = output.join("sample.zip");
+    std::fs::write(&file, b"sample").unwrap();
+    let expected = file.canonicalize().unwrap();
+    for path in ["./output/sample.zip", file.to_str().unwrap()] {
+        assert_eq!(store.turn_path(&req.turn, path).unwrap(), expected);
+    }
+    let other = request(Agent::Codex);
+    store.begin(&other).unwrap();
+    assert!(
+        store
+            .turn_path(&other.turn, file.to_str().unwrap())
+            .is_err()
+    );
+    assert!(store.turn_path(&req.turn, "./missing.zip").is_err());
 }
 
 #[test]
