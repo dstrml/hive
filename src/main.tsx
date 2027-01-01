@@ -16,6 +16,7 @@ document.addEventListener("contextmenu", (event) => event.preventDefault(), true
 window.addEventListener("keydown", (event) => {
   if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return
   if (event.key.toLowerCase() !== "a" && event.code !== "KeyA") return
+  if (event.target instanceof Element && event.target.closest(".prompt-input .cm-content")) return
   event.preventDefault()
   event.stopImmediatePropagation()
 }, true)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use ⌘A or Ctrl+A to select the entire draft in the message box.
 - See weekly usage and chat context below the composer. Click a ring for details.
 - Set a separate system prompt for each agent in Settings.
 - Fix images and file links that failed to load with extended Windows drive paths.
