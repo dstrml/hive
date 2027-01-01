@@ -74,6 +74,7 @@ mod tests {
             agent: Agent::Codex,
             project: Some(project.to_string_lossy().into()),
             prompt: "Show me an image".into(),
+            system_prompt: None,
             badges: vec![],
             files: vec![attached.to_string_lossy().into()],
             model: "".into(),

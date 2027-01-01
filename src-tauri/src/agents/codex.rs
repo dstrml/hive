@@ -1,3 +1,4 @@
+use super::usage::Weekly;
 use super::{
     Block, Driver, Output, Permission, Request, Value, completions, info, json, result, string,
 };
@@ -168,6 +169,9 @@ impl Driver<'_> {
         if !req.model.is_empty() {
             start["model"] = json!(req.model);
         }
+        if let Some(prompt) = req.system_prompt() {
+            start["developerInstructions"] = json!(prompt);
+        }
         let method = match &self.session.remote_id {
             Some(id) => {
                 start["threadId"] = json!(id);
@@ -230,6 +234,8 @@ impl Driver<'_> {
             }
             let item = &p["item"];
             match string(&frame["method"]) {
+                "account/rateLimits/updated" => self.output.weekly_usage(Weekly::codex(p)),
+                "thread/tokenUsage/updated" => self.output.codex_usage(&p["tokenUsage"]),
                 "turn/started" => self.turn_id = p["turn"]["id"].as_str().map(str::to_owned),
                 "item/completed"
                     if method == "turn/start"

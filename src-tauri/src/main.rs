@@ -32,6 +32,15 @@ struct Runs(Mutex<HashMap<String, Control>>);
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[tauri::command]
+async fn weekly_usage(
+    app: AppHandle,
+    agent: agents::Agent,
+) -> Result<Option<agents::usage::Weekly>, String> {
+    let cwd = app.path().app_cache_dir().map_err(err)?.join("catalog");
+    agents::usage::read(agent, cwd).await
+}
+
+#[tauri::command]
 async fn models(
     app: AppHandle,
     agent: agents::Agent,
@@ -403,6 +412,7 @@ fn main() {
             updater::check_for_updates,
             updater::restart_after_update,
             installed,
+            weekly_usage,
             models,
             completions,
             copy_text,

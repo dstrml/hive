@@ -12,10 +12,17 @@ impl Driver<'_> {
         let mut text = req.text(self.session);
         let init = self.initialize_acp().await?;
         let mut params = json!({"cwd":self.session.cwd,"mcpServers":[]});
+        let capabilities = &init["agentCapabilities"]["sessionCapabilities"];
+        let native_prompt = capabilities["systemPrompt"].is_object();
+        if native_prompt && let Some(prompt) = req.system_prompt() {
+            params["systemPrompt"] = json!({
+                "mode":"append", "content":[{"type":"text","text":prompt}]
+            });
+        }
         let method = match &self.session.remote_id {
             Some(id) => {
                 params["sessionId"] = json!(id);
-                if init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object() {
+                if capabilities["resume"].is_object() {
                     "session/resume"
                 } else {
                     "session/load"
@@ -65,6 +72,10 @@ impl Driver<'_> {
             let skills = completions::local_skills(req.agent, &self.session.cwd).await?;
             text = completions::with_skills(text, &refs, &skills);
         }
+        if !native_prompt && let Some(prompt) = req.system_prompt() {
+            text.push_str("\n\nStanding instructions from the user for this turn:\n");
+            text.push_str(prompt);
+        }
         self.send(json!({
             "jsonrpc":"2.0","id":4,"method":"session/prompt",
             "params":{"sessionId":id,"prompt":[{"type":"text","text":text}]}
@@ -84,6 +95,9 @@ impl Driver<'_> {
             }
             let update = &frame["params"]["update"];
             match string(&update["sessionUpdate"]) {
+                "usage_update" => self
+                    .output
+                    .context_usage(update["used"].as_u64(), update["size"].as_u64()),
                 "agent_message_chunk" => self.output.delta(string(&update["content"]["text"])),
                 "tool_call" => self.output.tool(
                     update["title"].as_str().unwrap_or("Use tool"),

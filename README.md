@@ -34,6 +34,14 @@ Hive supports `/model`, `/permissions`, `/files`, `/new`, `/resume`, `/skills`, 
 
 Replies support Markdown and inline images. Relative image paths start in the chat’s working folder. Click an image to enlarge it and press Escape to close it.
 
+The first ring below the composer shows how much of your weekly allowance you’ve used. The second shows how much of the current chat’s context window is in use. Click either ring for details. A dash means the agent hasn’t reported that figure.
+
+### System prompts
+
+Open **Settings → System prompt**, choose an agent, and enter instructions for its chats across all projects. Hive saves changes automatically on this device and sends them with your next message. Choose **Clear** to stop sending them.
+
+Codex receives developer instructions. Claude adds your text to its default system prompt. Antigravity and OpenCode use the ACP system prompt when supported. Otherwise, Hive appends the instructions to each request, so they may appear in the agent’s own history.
+
 ### Voice dictation
 
 On Apple Silicon, click the microphone or press ⌘D to download the speech model on first use (about 700 MB). Hive transcribes speech on your Mac and keeps audio in memory.

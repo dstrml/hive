@@ -28,6 +28,7 @@ import { Logo, Menu } from "./controls"
 import { useCompletions } from "./CommandMenu"
 import { PromptInput } from "./PromptInput"
 import { useDictation } from "./Dictation"
+import { UsageRings } from "./UsageRings"
 import hiveIcon from "../src-tauri/icons/128x128@2x.png"
 import { shortcut } from "./platform"
 
@@ -491,6 +492,7 @@ export function Composer({ w }: { w: Workspace }) {
             <span className="ellipsis">{w.branch}</span>
           </span>
         )}
+        <UsageRings w={w} />
         <Permissions w={w} buttonRef={completions.permissionsButton} />
       </div>
     </div>

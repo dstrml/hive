@@ -8,6 +8,7 @@ mod permissions;
 mod probe;
 #[cfg(test)]
 mod tests;
+pub mod usage;
 
 use crate::store::{Session, err};
 use serde::{Deserialize, Serialize};
@@ -175,6 +176,8 @@ pub struct Request {
     pub agent: Agent,
     pub project: Option<String>,
     pub prompt: String,
+    #[serde(rename = "systemPrompt")]
+    pub system_prompt: Option<String>,
     #[serde(default)]
     pub badges: Vec<crate::store::Badge>,
     pub files: Vec<String>,
@@ -184,6 +187,13 @@ pub struct Request {
 }
 
 impl Request {
+    fn system_prompt(&self) -> Option<&str> {
+        self.system_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
     fn text(&self, session: &Session) -> String {
         let prompt = if self.replaces.is_some()
             && session.remote_id.is_some()
@@ -222,6 +232,13 @@ pub enum Block {
 #[derive(Serialize, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
+    WeeklyUsage {
+        usage: usage::Weekly,
+    },
+    ContextUsage {
+        used: u64,
+        limit: u64,
+    },
     Delta {
         text: String,
     },
@@ -394,11 +411,12 @@ pub async fn run(
     stop: oneshot::Receiver<()>,
 ) -> Result<bool, String> {
     let mut cmd = req.agent.command(&session.cwd)?;
+    let _prompt_file;
     match req.agent {
         Agent::Codex => {
             cmd.arg("app-server");
         }
-        Agent::Claude => claude::configure(&mut cmd, req, session),
+        Agent::Claude => _prompt_file = claude::configure(&mut cmd, req, session)?,
         _ => {
             cmd.arg("acp");
         }

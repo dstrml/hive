@@ -69,11 +69,20 @@ impl Probe {
 
 impl Driver<'_> {
     pub(super) async fn claude_catalog(&mut self) -> Result<Value, String> {
-        self.send(json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}})).await?;
+        self.claude_control("init", "initialize").await
+    }
+
+    pub(super) async fn claude_control(
+        &mut self,
+        id: &str,
+        subtype: &str,
+    ) -> Result<Value, String> {
+        self.send(json!({"type":"control_request","request_id":id,"request":{"subtype":subtype}}))
+            .await?;
         loop {
             let mut frame = self.next().await?;
             let reply = &mut frame["response"];
-            if reply["request_id"] != "init" {
+            if reply["request_id"] != id {
                 continue;
             }
             if reply["subtype"] == "error" {

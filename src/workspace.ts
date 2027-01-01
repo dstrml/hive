@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview"
 import type { EditorView } from "@codemirror/view"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useUpdater } from "./updater"
+import { useUsage, type UsageEvent } from "./usage"
 import { trimPrompt, type Badge } from "./badges"
 import { applyBlockEvent, type Block, type BlockEvent } from "./blocks"
 import { editDraft, emptyDraft, type Draft } from "./edits"
@@ -49,7 +50,7 @@ export type Approval = {
   options: string[]
   question: boolean
 }
-type AgentEvent = BlockEvent | Approval | { kind: "ready" }
+type AgentEvent = BlockEvent | Approval | UsageEvent | { kind: "ready" }
 export type Running = {
   id: string
   startedAt: number
@@ -94,6 +95,7 @@ export function useWorkspace() {
   const [theme, setTheme] = useStored<Theme>("theme", "system")
   const [sidebar, setSidebar] = useStored("sidebar", true)
   const [options, setOptions] = useStored<Partial<Record<Agent, AgentOptions>>>("options", {})
+  const [systemPrompts, setSystemPrompts] = useStored<Partial<Record<Agent, string>>>("systemPrompts", {})
   const [bypassPage, setBypassPage] = useState<Page | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [threads, setThreads] = useState<Record<string, Turn[]>>({})
@@ -107,6 +109,7 @@ export function useWorkspace() {
   const [unread, setUnread] = useState<Set<string>>(new Set())
   const page = timeline.pages[timeline.index]
   const { id, agent, project } = page
+  const usage = useUsage(agent, id, desktop && !!paths[agent])
   const branch = git?.project === project ? git.branch : null
   const chat = library.chats.find((c) => c.id === id)
   const draftKey = id ?? "new"
@@ -382,6 +385,7 @@ export function useWorkspace() {
     try {
       await invoke("edit_chat", { chat: c.id, action, title })
       if (action === "delete" || action === "hide") {
+        usage.forget(c.id)
         forget((p) => p.id === c.id)
         setDrafts((old) => {
           const next = { ...old }
@@ -444,7 +448,9 @@ export function useWorkspace() {
     let finished = false
     events.onmessage = (evt) => {
       if (finished) return
-      if (evt.kind === "ready" || evt.kind === "approval") {
+      if (evt.kind === "contextUsage" || evt.kind === "weeklyUsage") {
+        usage.record(chatId, evt)
+      } else if (evt.kind === "ready" || evt.kind === "approval") {
         setRuns((old) => ({
           ...old,
           [chatId]: { ...old[chatId], starting: false, approval: evt.kind === "approval" ? evt : undefined },
@@ -455,8 +461,12 @@ export function useWorkspace() {
     }
     try {
       const { model, effort } = config
+      const systemPrompt = systemPrompts[agent]?.trim() || undefined
       const final = await invoke<Turn>("send", {
-        request: { chat: chatId, turn: turnId, replaces, project, agent, prompt, badges, files, model, effort, permission },
+        request: {
+          chat: chatId, turn: turnId, replaces, project, agent, prompt, systemPrompt,
+          badges, files, model, effort, permission,
+        },
         events,
       })
       updateTurn(() => final)
@@ -527,7 +537,10 @@ export function useWorkspace() {
     pickFiles,
     dragging,
     config,
+    usage,
     configure,
+    systemPrompts,
+    setSystemPrompts,
     permission,
     setPermission,
     turns,

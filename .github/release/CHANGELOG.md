@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- See weekly usage and chat context below the composer. Click a ring for details.
+- Set a separate system prompt for each agent in Settings.
 - Fix images and file links that failed to load with extended Windows drive paths.
 
 ## 0.2.0 - 2026-12-31

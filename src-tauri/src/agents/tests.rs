@@ -23,12 +23,38 @@ fn request(agent: Agent) -> Request {
         agent,
         project: None,
         prompt: "hello".into(),
+        system_prompt: None,
         badges: vec![],
         files: vec!["/tmp/a b".into()],
         model: "".into(),
         effort: "".into(),
         permission: Permission::Default,
     }
+}
+
+#[test]
+fn claude_appends_a_temporary_prompt_without_changing_the_message() {
+    let mut req = request(Agent::Claude);
+    let session = Session {
+        cwd: env::temp_dir(),
+        remote_id: Some("saved".into()),
+        context: String::new(),
+    };
+    let prompt = "Keep it short.\nUse plain language.";
+    req.system_prompt = Some(prompt.into());
+    let mut cmd = Command::new("claude");
+    let file = claude::configure(&mut cmd, &req, &session)
+        .unwrap()
+        .unwrap();
+    let mut args = cmd.as_std().get_args();
+    assert!(args.any(|arg| arg == "--system-prompt-snapshot=off"));
+    assert!(args.any(|arg| arg == "--append-system-prompt-file"));
+    assert_eq!(args.next().unwrap(), file.path());
+    assert_eq!(std::fs::read_to_string(file.path()).unwrap(), prompt);
+    assert!(!req.text(&session).contains(prompt));
+    let path = file.path().to_owned();
+    drop(file);
+    assert!(!path.exists());
 }
 
 #[test]
@@ -50,7 +76,11 @@ fn claude_passes_the_selected_permission_mode_on_start_and_resume() {
                 context: String::new(),
             };
             let mut cmd = Command::new("claude");
-            claude::configure(&mut cmd, &req, &session);
+            assert!(
+                claude::configure(&mut cmd, &req, &session)
+                    .unwrap()
+                    .is_none()
+            );
             let mut args = cmd.as_std().get_args();
             assert!(args.any(|arg| arg == "--permission-mode"));
             assert_eq!(args.next().unwrap(), mode);
@@ -98,6 +128,61 @@ async fn exchange(req: Request, script: &str, resume: Option<&str>, allow: bool)
         "{:?}",
         out.blocks
     );
+}
+
+#[tokio::test]
+async fn codex_sends_custom_instructions_separately_on_start_and_resume() {
+    for resume in [None, Some("saved")] {
+        let mut req = request(Agent::Codex);
+        req.system_prompt = Some("Keep it short.".into());
+        exchange(req, r#"
+            read -r init
+            echo '{"id":1,"result":{}}'
+            read -r ready
+            read -r thread
+            case "$thread" in *'"developerInstructions":"Keep it short."'*) ;; *) exit 1;; esac
+            echo '{"id":2,"result":{"thread":{"id":"saved"}}}'
+            read -r turn
+            case "$turn" in *'Keep it short.'*) exit 1;; *hive.questions*) ;; *) exit 1;; esac
+            echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Hello world"}}}'
+            echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+        "#, resume, false).await;
+    }
+}
+
+#[tokio::test]
+async fn acp_appends_system_instructions_when_supported() {
+    let mut req = request(Agent::Opencode);
+    req.system_prompt = Some("Keep it short.".into());
+    exchange(req, r#"
+        read -r init
+        echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{}}}}}'
+        read -r session
+        case "$session" in *'"systemPrompt":'*'Keep it short.'*'"mode":"append"'*) ;; *) exit 1;; esac
+        echo '{"id":2,"result":{"sessionId":"saved"}}'
+        read -r prompt
+        case "$prompt" in *'Keep it short.'*) exit 1;; esac
+        echo '{"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Hello world"}}}}'
+        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    "#, None, false).await;
+}
+
+#[tokio::test]
+async fn acp_fallback_keeps_slash_commands_first() {
+    let mut req = request(Agent::Antigravity);
+    req.prompt = "/review".into();
+    req.system_prompt = Some("Keep it short.".into());
+    exchange(req, r#"
+        read -r init
+        echo '{"id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
+        read -r session
+        case "$session" in *systemPrompt*) exit 1;; esac
+        echo '{"id":2,"result":{}}'
+        read -r prompt
+        case "$prompt" in *'"text":"/review'*'Keep it short.'*) ;; *) exit 1;; esac
+        echo '{"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Hello world"}}}}'
+        echo '{"id":4,"result":{"stopReason":"end_turn"}}'
+    "#, Some("saved"), false).await;
 }
 
 #[tokio::test]

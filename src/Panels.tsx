@@ -4,6 +4,42 @@ import { invoke } from "@tauri-apps/api/core"
 import { agentIds, agents, desktop, fileName, type Chat, type Library, type Workspace } from "./workspace"
 import { Logo } from "./controls"
 
+function SystemPrompts({ w }: { w: Workspace }) {
+  const [agent, setAgent] = useState(w.agent)
+  const name = agents[agent].name
+  const prompt = w.systemPrompts[agent] ?? ""
+  function update(text: string) {
+    w.setSystemPrompts((current) => ({ ...current, [agent]: text || undefined }))
+  }
+  return (
+    <section className="system-prompts">
+      <div className="preference">
+        <label htmlFor="system-prompt">System prompt</label>
+        <div className="segmented" role="group" aria-label="Choose an agent to configure">
+          {agentIds.map((id) => (
+            <button key={id} aria-pressed={agent === id} onClick={() => setAgent(id)}>
+              {agents[id].name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <textarea
+        key={agent}
+        id="system-prompt"
+        aria-label={name + " system prompt"}
+        value={prompt}
+        rows={5}
+        placeholder={`Give ${name} instructions for every chat…`}
+        onChange={(event) => update(event.currentTarget.value)}
+      />
+      <div className="prompt-footer">
+        <span>Saved automatically on this device. Applies from your next message.</span>
+        <button disabled={!prompt} onClick={() => update("")}>Clear</button>
+      </div>
+    </section>
+  )
+}
+
 function Settings({ w }: { w: Workspace }) {
   const [checking, setChecking] = useState(false)
   const { updater } = w
@@ -79,6 +115,7 @@ function Settings({ w }: { w: Workspace }) {
           </div>
         ))}
       </div>
+      <SystemPrompts w={w} />
       <p>Each agent uses its own CLI sign-in and permissions. Only open project folders you trust.</p>
       <p>Chats are saved on this computer. Messages and file references go to the agent you choose.</p>
     </>
