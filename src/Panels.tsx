@@ -3,6 +3,7 @@ import { Check, Folder, Monitor, Moon, RefreshCw, Search, Sun, X } from "lucide-
 import { invoke } from "@tauri-apps/api/core"
 import { agentIds, agents, desktop, fileName, type Chat, type Library, type Workspace } from "./workspace"
 import { Logo } from "./controls"
+import { searchPattern } from "./search"
 
 function SystemPrompts({ w }: { w: Workspace }) {
   const [agent, setAgent] = useState(w.agent)
@@ -122,35 +123,44 @@ function Settings({ w }: { w: Workspace }) {
   )
 }
 
+function Highlighted({ text, query }: { text: string; query: string }) {
+  if (!query) return text
+  return text.split(searchPattern(query)).map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part)
+}
+
 function SearchChats({ w }: { w: Workspace }) {
   const [query, setQuery] = useState("")
-  const [results, setResults] = useState<Chat[]>(w.chats)
+  const term = query.trim()
+  const [matches, setMatches] = useState<{ term: string; chats: Chat[] }>()
+  const results = !term ? w.chats : matches?.term === term ? matches.chats : []
   const [index, setIndex] = useState(0)
   const current = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let live = true
-    if (!query || !desktop) {
-      setResults(w.chats)
-      return
-    }
+    if (!term || !desktop) return
     const timer = setTimeout(() => {
-      invoke<Library>("library", { query })
+      invoke<Library>("library", { query: term })
         .then((data) => {
           if (live) {
-            setResults(data.chats)
+            setMatches({ term, chats: data.chats })
             setIndex(0)
           }
         })
-        .catch(w.error)
+        .catch((reason) => {
+          if (live) {
+            setMatches({ term, chats: [] })
+            w.error(reason)
+          }
+        })
     }, 120)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [query, w.chats, w.error])
+  }, [term, w.chats, w.error])
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" })
-  }, [index])
+  }, [index, matches])
   return (
     <div className="search-panel">
       <div className="search-field">
@@ -165,24 +175,30 @@ function SearchChats({ w }: { w: Workspace }) {
             setIndex(0)
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault()
               setIndex((i) => Math.max(0, Math.min(results.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))))
-            } else if (e.key === "Enter" && results[index]) w.selectChat(results[index])
+            } else if (e.key === "Enter" && results[index]) w.selectChat(results[index], term)
           }}
         />
       </div>
       <div className="results">
-        {!results.length && <p>{query ? "No matching chats" : "Your chats will appear here."}</p>}
+        {!results.length && (
+          <p>{!term ? "Your chats will appear here." : desktop && matches?.term !== term ? "Searching…" : "No matching chats"}</p>
+        )}
         {results.map((c, i) => (
           <button
             className={index === i ? "selected" : ""}
             key={c.id}
             ref={index === i ? current : null}
-            onClick={() => w.selectChat(c)}
+            onClick={() => w.selectChat(c, term)}
           >
             <Logo agent={c.agent} />
-            <span className="ellipsis">{c.title}</span>
+            <span className="search-result">
+              <span className="ellipsis"><Highlighted text={c.title} query={term} /></span>
+              {c.hit && <span className="ellipsis"><Highlighted text={c.hit.preview} query={term} /></span>}
+            </span>
             {c.project && (
               <small className="ellipsis">
                 <Folder size={13} />

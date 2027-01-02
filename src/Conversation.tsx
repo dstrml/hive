@@ -16,6 +16,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { fileName, type Turn, type Workspace } from "./workspace"
 import { CopyButton } from "./controls"
 import { Composer } from "./Composer"
+import { ChatFind } from "./ChatFind"
 import { RunIndicator } from "./RunIndicator"
 import { ImageInLink, InlineImage, imageSource, localImageSource } from "./InlineImage"
 import { linkSource, localFilePath } from "./links"
@@ -115,7 +116,11 @@ function ToolStep({ tool }: { tool: ToolGroup }) {
 }
 
 function Message({ versions, w }: { versions: Turn[]; w: Workspace }) {
-  const [index, setIndex] = useState(versions.length - 1)
+  const target = versions.findIndex((version) => version.id === w.find?.turn)
+  const [index, setIndex] = useState(target >= 0 ? target : versions.length - 1)
+  useLayoutEffect(() => {
+    if (target >= 0) setIndex(target)
+  }, [target, w.find])
   const turn = versions[index]
   const active = w.running?.id === turn.id ? w.running : undefined
   const blocks = useMemo(() => groupToolSteps(turn.blocks), [turn.blocks])
@@ -124,7 +129,7 @@ function Message({ versions, w }: { versions: Turn[]; w: Workspace }) {
     .map((b) => b.text)
     .join("\n")
   return (
-    <article className="turn" key={turn.id}>
+    <article className="turn" data-turn={turn.id} key={turn.id}>
       <div className="user">
         {!!turn.files.length && (
           <div className="files">
@@ -246,6 +251,7 @@ export function Conversation({ w }: { w: Workspace }) {
   }, [updateFollow])
   return (
     <>
+      {w.find && <ChatFind w={w} transcript={transcript} follow={follow} />}
       <div
         className="messages"
         ref={ref}

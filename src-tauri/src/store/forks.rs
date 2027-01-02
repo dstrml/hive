@@ -66,6 +66,7 @@ impl Store {
                 project: source.project,
                 pinned: false,
                 external: false,
+                hit: None,
             }),
         ).map_err(|e| match e {
             rusqlite::Error::QueryReturnedNoRows => "The chat changed. Try forking it again.".into(),

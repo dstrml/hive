@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client"
 import { useEffect, useState } from "react"
-import { FolderPlus, Paperclip, PanelLeft, SquarePen, X } from "lucide-react"
+import { FolderPlus, Paperclip, PanelLeft, Search, SquarePen, X } from "lucide-react"
 import { desktop, useWorkspace, type Chat, type Workspace } from "./workspace"
 import { macOS, shortcut } from "./platform"
 import { FolderActions } from "./controls"
@@ -62,6 +62,10 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (w.panel) return
+      if (e.key === "Escape" && !e.isComposing && w.find) {
+        w.closeFind()
+        return
+      }
       if (e.key === "Escape" && !e.isComposing && w.draft.edit) {
         w.cancelEdit()
         return
@@ -72,6 +76,10 @@ function App() {
       }
       if (!e.metaKey && !e.ctrlKey) return
       switch (e.key.toLowerCase()) {
+        case "f":
+          if (e.shiftKey || !w.id) w.setPanel({ type: "search" })
+          else w.openFind()
+          break
         case "n":
           w.newChat()
           break
@@ -133,6 +141,17 @@ function App() {
             {!w.sidebar && (
               <button className="icon" title={`New chat (${shortcut("N")})`} onClick={() => w.newChat()}>
                 <SquarePen size={17} />
+              </button>
+            )}
+            {w.id && (
+              <button
+                className="header-button folder-action"
+                title={`Find in chat (${shortcut("F")})`}
+                aria-label="Find in chat"
+                aria-expanded={!!w.find}
+                onClick={w.find ? w.closeFind : w.openFind}
+              >
+                <Search />
               </button>
             )}
             {w.id || w.project ? (

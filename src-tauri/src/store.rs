@@ -1,7 +1,8 @@
 mod forks;
 
 use crate::agents::{Agent, Block, Request, history::Summary};
-use rusqlite::{Connection, OptionalExtension, params};
+use pulldown_cmark::{Event, Options, Parser, TagEnd};
+use rusqlite::{Connection, OptionalExtension, functions::FunctionFlags, params};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Component, Path, PathBuf, Prefix},
@@ -23,6 +24,14 @@ pub struct Chat {
     pinned: bool,
     updated: i64,
     external: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hit: Option<SearchHit>,
+}
+
+#[derive(Serialize)]
+struct SearchHit {
+    turn: String,
+    preview: String,
 }
 
 pub struct SavedSession {
@@ -83,6 +92,46 @@ fn is_local_path(source: &str) -> bool {
     }
 }
 
+fn message_text(markdown: &str) -> String {
+    let mut text = String::new();
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    for event in Parser::new_ext(markdown, options) {
+        match event {
+            Event::Text(s) | Event::Code(s) | Event::InlineHtml(s) | Event::Html(s) => {
+                text.push_str(&s)
+            }
+            Event::SoftBreak
+            | Event::HardBreak
+            | Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Item
+                | TagEnd::Heading(_)
+                | TagEnd::TableCell
+                | TagEnd::CodeBlock,
+            ) => text.push('\n'),
+            _ => {}
+        }
+    }
+    text
+}
+
+fn excerpt(text: &str, query: &str) -> Option<String> {
+    let folded = text.to_lowercase();
+    let offset = folded.find(query)?;
+    let start = folded[..offset].chars().count().saturating_sub(32);
+    let mut preview = String::new();
+    if start > 0 {
+        preview.push('…');
+    }
+    preview.extend(
+        text.chars()
+            .skip(start)
+            .take(120.max(query.chars().count() + 32)),
+    );
+    Some(preview)
+}
+
 fn suggested_title(prompt: &str) -> String {
     prompt
         .split_whitespace()
@@ -99,6 +148,27 @@ impl Store {
     pub fn open(root: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&root).map_err(err)?;
         let db = Connection::open(root.join("workspace.sqlite3")).map_err(err)?;
+        db.create_scalar_function(
+            "message_text",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| Ok(message_text(ctx.get_raw(0).as_str().unwrap_or_default())),
+        )
+        .map_err(err)?;
+        db.create_scalar_function(
+            "excerpt",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let query = ctx.get::<String>(0)?;
+                Ok(ctx
+                    .get_raw(1)
+                    .as_str()
+                    .ok()
+                    .and_then(|text| excerpt(text, &query)))
+            },
+        )
+        .map_err(err)?;
         db.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS projects (path TEXT PRIMARY KEY);
@@ -113,6 +183,11 @@ impl Store {
                error TEXT, stopped INTEGER NOT NULL DEFAULT 1
              );
              CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
+             CREATE TEMP TABLE chat_search (turn TEXT PRIMARY KEY, body TEXT NOT NULL);
+             CREATE TEMP TRIGGER refresh_search AFTER UPDATE OF blocks ON turns
+               BEGIN DELETE FROM chat_search WHERE turn=old.id; END;
+             CREATE TEMP TRIGGER remove_search AFTER DELETE ON turns
+               BEGIN DELETE FROM chat_search WHERE turn=old.id; END;
              CREATE INDEX IF NOT EXISTS chat_session ON chats(project, agent, remote_id);
              CREATE TABLE IF NOT EXISTS agent_sessions (
                id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
@@ -164,27 +239,46 @@ impl Store {
 
     pub fn library(&self, query: &str) -> Result<Library, String> {
         let db = self.db.lock().map_err(err)?;
-        let projects = db
-            .prepare("SELECT path FROM projects ORDER BY rowid DESC")
-            .map_err(err)?
-            .query_map([], |row| row.get(0))
-            .map_err(err)?
-            .collect::<Result<_, _>>()
-            .map_err(err)?;
+        let projects = if query.is_empty() {
+            db.prepare("SELECT path FROM projects ORDER BY rowid DESC")
+                .map_err(err)?
+                .query_map([], |row| row.get(0))
+                .map_err(err)?
+                .collect::<Result<_, _>>()
+                .map_err(err)?
+        } else {
+            db.execute_batch(
+                "INSERT INTO chat_search(turn, body)
+                 SELECT id, coalesce((
+                   SELECT group_concat(CASE value->>'kind' WHEN 'text' THEN message_text(value->>'text')
+                                            ELSE value->>'detail' END, char(10))
+                   FROM json_each(blocks)
+                 ), '') FROM turns WHERE id NOT IN (SELECT turn FROM chat_search)",
+            ).map_err(err)?;
+            Vec::new()
+        };
         let mut stmt = db
             .prepare(
-                "SELECT id, agent, project, title, pinned, updated, 0 AS external FROM chats
-             WHERE ?1 = '' OR instr(lower(title),lower(?1)) > 0
-             OR EXISTS (SELECT 1 FROM turns WHERE chat = chats.id AND
-              (instr(lower(prompt),lower(?1)) > 0 OR instr(lower(blocks),lower(?1)) > 0))
-             UNION ALL
-             SELECT id,agent,project,title,0,updated,1 FROM available_sessions
-             WHERE ?1 = '' OR instr(lower(title),lower(?1)) > 0
-             ORDER BY pinned DESC, updated DESC, id DESC",
+                "WITH results AS MATERIALIZED (
+                   SELECT id, agent, project, title, pinned, updated, 0 AS external,
+                     CASE WHEN ?1 != '' THEN (
+                       SELECT json_array(id, snippet) FROM (
+                         SELECT id, coalesce(excerpt(?1,prompt), excerpt(?1,body), excerpt(?1,error)) AS snippet
+                         FROM turns JOIN chat_search ON turn=turns.id
+                         WHERE chat = chats.id ORDER BY turns.rowid DESC
+                       ) WHERE snippet IS NOT NULL LIMIT 1
+                     ) END AS hit
+                   FROM chats
+                   UNION ALL
+                   SELECT id,agent,project,title,0,updated,1,NULL FROM available_sessions
+                 )
+                 SELECT id,agent,project,title,pinned,updated,external,hit->>0,hit->>1 FROM results
+                 WHERE ?1 = '' OR hit IS NOT NULL OR excerpt(?1,title) IS NOT NULL
+                 ORDER BY pinned DESC, updated DESC, id DESC",
             )
             .map_err(err)?;
         let chats = stmt
-            .query_map([query], |row| {
+            .query_map([query.to_lowercase()], |row| {
                 Ok(Chat {
                     id: row.get(0)?,
                     agent: row
@@ -196,6 +290,13 @@ impl Store {
                     pinned: row.get(4)?,
                     updated: row.get(5)?,
                     external: row.get(6)?,
+                    hit: match row.get(7)? {
+                        Some(turn) => Some(SearchHit {
+                            turn,
+                            preview: row.get(8)?,
+                        }),
+                        None => None,
+                    },
                 })
             })
             .map_err(err)?
@@ -546,6 +647,43 @@ mod tests {
         ] {
             assert!(!is_local_path(path), "{path}");
         }
+    }
+
+    #[test]
+    fn global_search_returns_the_latest_matching_turn_and_refreshes_finished_replies() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().into()).unwrap();
+        store.db.lock().unwrap().execute_batch(
+            r#"INSERT INTO chats(id,agent,title,updated) VALUES
+                 ('a','codex','Books',2), ('b','claude','Café notes',1);
+               INSERT INTO turns(id,chat,prompt,files,blocks) VALUES
+                 ('first','a','Look for 100%_ready','[]','[{"kind":"text","text":"Visit the **Café** today."}]'),
+                 ('second','a','Next','[]','[]');"#,
+        ).unwrap();
+        let chats = store.library("CAFÉ").unwrap().chats;
+        assert_eq!(chats.len(), 2);
+        assert_eq!(chats[0].hit.as_ref().unwrap().turn, "first");
+        assert!(chats[1].hit.is_none());
+        let phrase = store.library("the café").unwrap().chats;
+        assert!(phrase[0].hit.as_ref().unwrap().preview.contains("the Café"));
+        assert!(store.library("kind").unwrap().chats.is_empty());
+        assert_eq!(store.library("100%_").unwrap().chats.len(), 1);
+        assert!(store.library("100xyz").unwrap().chats.is_empty());
+        store
+            .db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE turns SET blocks=? WHERE id='second'",
+                [r#"[{"kind":"tool","text":"Run command","detail":"cat café.txt"}]"#],
+            )
+            .unwrap();
+        let updated = store.library("café").unwrap().chats;
+        let hit = updated[0].hit.as_ref().unwrap();
+        assert_eq!(hit.turn, "second");
+        assert_eq!(hit.preview, "cat café.txt");
+        store.edit("a", "delete", "").unwrap();
+        assert_eq!(store.library("café").unwrap().chats.len(), 1);
     }
 
     #[test]

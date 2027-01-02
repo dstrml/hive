@@ -30,6 +30,7 @@ export type Chat = {
   pinned: boolean
   updated: number
   external: boolean
+  hit?: { turn: string; preview: string }
 }
 export type Library = { chats: Chat[]; projects: string[] }
 export type Turn = {
@@ -87,6 +88,8 @@ export function useWorkspace() {
   const [library, setLibrary] = useState<Library>({ projects: [], chats: [] })
   const [paths, setPaths] = useState<Partial<Record<Agent, string | null>>>({})
   const [panel, setPanel] = useState<Panel | null>(null)
+  const [find, setFind] = useState<{ query: string; turn?: string } | null>(null)
+  const findInput = useRef<HTMLInputElement>(null)
   const [toast, setToast] = useState("")
   const [timeline, setTimeline] = useState<{ pages: Page[]; index: number }>({
     pages: [{ id: null, project: null, agent: initialAgent }],
@@ -135,7 +138,19 @@ export function useWorkspace() {
     !!forking || Object.keys(runs).length > 0 || Object.values(drafts).some((d) => d.edit || d.text.length || d.files.length),
     error,
   )
-  const focus = useCallback(() => requestAnimationFrame(() => input.current?.focus()), [])
+  const focus = useCallback(() => requestAnimationFrame(() => {
+    if (findInput.current) findInput.current.focus()
+    else input.current?.focus()
+  }), [])
+
+  function openFind() {
+    if (findInput.current) findInput.current.focus()
+    else if (id) setFind({ query: "" })
+  }
+  function closeFind() {
+    setFind(null)
+    focus()
+  }
 
   const refresh = useCallback(async () => {
     const ticket = ++libraryTicket.current
@@ -310,6 +325,7 @@ export function useWorkspace() {
   }
   function visit(next: Page, replace = false) {
     setPanel(null)
+    setFind(null)
     setBypassPage(null)
     setTimeline((old) => {
       const pages = old.pages.slice(0, old.index + (replace ? 0 : 1))
@@ -321,8 +337,9 @@ export function useWorkspace() {
     localStorage.setItem("agent", selected)
     visit({ id: null, project: folder, agent: selected }, !id)
   }
-  function selectChat(c: Chat) {
+  function selectChat(c: Chat, query?: string) {
     visit({ id: c.id, project: c.project, agent: c.agent }, id === c.id)
+    if (query && c.hit) setFind({ query, turn: c.hit.turn })
   }
   async function forkChat(source: Chat) {
     if (forking || active.current.has(source.id)) return
@@ -340,6 +357,7 @@ export function useWorkspace() {
     }
   }
   function move(offset: number) {
+    setFind(null)
     setBypassPage(null)
     setTimeline((old) => ({ ...old, index: Math.max(0, Math.min(old.index + offset, old.pages.length - 1)) }))
   }
@@ -364,6 +382,7 @@ export function useWorkspace() {
     if (requireDesktop()) invoke<string[]>("pick_files").then(addFiles).catch(error)
   }
   function forget(test: (p: Page) => boolean) {
+    if (test(page)) setFind(null)
     setTimeline((old) => {
       const pages = old.pages.filter((p) => !test(p))
       const index = pages.indexOf(old.pages[old.index])
@@ -505,6 +524,10 @@ export function useWorkspace() {
     detect,
     panel,
     setPanel,
+    find,
+    findInput,
+    openFind,
+    closeFind,
     toast,
     setToast,
     error,

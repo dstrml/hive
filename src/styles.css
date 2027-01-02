@@ -413,6 +413,24 @@ span.context { cursor: default; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; max-width: 200px; border: 1px solid var(--line); font-size: 12px; border-radius: 8px; overflow: hidden; }
 .chip .icon { width: 18px; height: 18px; }
 
+.chat-find {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  width: min(380px, calc(100% - 40px));
+  gap: 3px;
+  margin: 0 20px 6px;
+  padding: 4px 5px 4px 11px;
+  color: var(--sub);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.chat-find:focus-within { border-color: var(--focus); }
+.chat-find input:not([type]) { flex: 1; color: var(--ink); padding: 4px; border: 0; background: transparent; box-shadow: none; }
+.chat-find span { font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 6px; }
+::highlight(find-match) { background-color: #edc34366; }
+::highlight(find-current) { background-color: #ffad42; color: #251703; }
 .messages { flex: 1; overflow-y: auto; min-height: 0; padding: 0 var(--gutter); overflow-anchor: none; }
 .transcript, .dock { margin: 0 auto; width: min(100%, var(--content)); min-width: 0; }
 .transcript { padding: 24px 4px 30px; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
@@ -644,7 +662,10 @@ dialog.search { width: min(570px, 90vw); margin-top: 16vh; }
 .search-field input:not([type=checkbox]) { color: var(--ink); font-size: 15px; background: transparent; border: 0; box-shadow: none; padding: 0; }
 .results { max-height: 47vh; padding: 7px; overflow-y: auto; }
 .results p { text-align: center; margin: 20px 0; }
-.results button { width: 100%; height: 38px; display: flex; justify-content: flex-start; padding: 0 10px; gap: 10px; }
+.results button { width: 100%; min-height: 38px; display: flex; justify-content: flex-start; padding: 8px 10px; gap: 10px; }
+.search-result { display: grid; min-width: 0; gap: 4px; text-align: left; }
+.search-result span + span { color: var(--sub); font-size: 12.5px; }
+.search-result mark { color: inherit; background-color: #edc34366; border-radius: 2px; }
 .results button small { margin-left: auto; color: var(--muted); max-width: 35%; flex: none; }
 .results small svg { vertical-align: -2px; margin-right: 4px; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 8; color: var(--invert); background: var(--ink); box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center; padding: 6px 8px 6px 16px; border-radius: 12px; font-size: 13px; line-height: 1.4; }

@@ -224,7 +224,7 @@ export function Sidebar({ w }: { w: Workspace }) {
         </button>
         <button className="side-row primary-row" onClick={() => w.setPanel({ type: "search" })}>
           <Search />
-          Search<kbd>{shortcut("K")}</kbd>
+          Search chats<kbd>{shortcut("K")}</kbd>
         </button>
       </nav>
       <div className="side-scroll">
